@@ -93,3 +93,55 @@ func TestCompileRejectsIntraLibraryCollisions(t *testing.T) {
 		t.Fatalf("expected duplicate CSS selector error, got: %v", err)
 	}
 }
+
+func TestBuildBunCSSArgs(t *testing.T) {
+	cases := []struct {
+		name     string
+		opts     BundleOptions
+		wantHas  []string
+		wantMiss []string
+	}{
+		{
+			name: "minified with sourcemap and flags",
+			opts: BundleOptions{
+				Out:       "out/app.min.css",
+				Minify:    true,
+				Sourcemap: true,
+				Flags:     []string{"--css-target=esnext"},
+			},
+			wantHas: []string{
+				"--no-install",
+				"build",
+				"entry.css",
+				"--outfile=out/app.min.css",
+				"--minify",
+				"--sourcemap=linked",
+				"--css-target=esnext",
+			},
+		},
+		{
+			name: "unminified without sourcemap",
+			opts: BundleOptions{
+				Out: "out/app.css",
+			},
+			wantHas:  []string{"--no-install", "build", "--outfile=out/app.css"},
+			wantMiss: []string{"--minify", "--sourcemap"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := strings.Join(buildBunCSSArgs(tc.opts, "entry.css"), " ")
+			for _, want := range tc.wantHas {
+				if !strings.Contains(got, want) {
+					t.Errorf("buildBunCSSArgs missing %q in %q", want, got)
+				}
+			}
+			for _, miss := range tc.wantMiss {
+				if strings.Contains(got, miss) {
+					t.Errorf("buildBunCSSArgs should not contain %q in %q", miss, got)
+				}
+			}
+		})
+	}
+}

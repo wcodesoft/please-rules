@@ -9,6 +9,13 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Changed
+
+- `css_bundle` now bundles and minifies CSS via `bun --no-install build` instead
+  of `esbuild`.
+- Removed `esbuild_toolchain`, `tools/esbuild_toolchain`, `EsbuildTool` in
+  `.plzconfig`, and the `ESBUILD_PLATFORM_MAP` constants.
+
 ## [1.0.1] - 2026-12-20
 
 ### Changed
