@@ -9,6 +9,22 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-20
+
+### Added
+
+- Companion `:<name>_dev` hot-reload targets on `ts_binary` and `ts_bundle` via
+  `dev = True` (plus optional `dev_port`, `dev_flags`, and `dev_html` on
+  `ts_bundle`, which implies `dev = True`).
+  - `ts_binary(..., dev = True)`: runs the live workspace entrypoint with
+    hermetic `bun --hot --no-install` via `plz run //pkg:<name>_dev`.
+  - `ts_bundle(..., dev = True)`: runs Bun's built-in HTML dev server with live
+    HMR against `dev_html` or an auto-generated HTML shell.
+- `please_ts dev prepare|launcher|run` subcommands that map first-party
+  `ts_library` imports to live workspace paths (with staged build fallbacks)
+  while resolving third-party `ts_module` and `ts_npm_module` packages from the
+  isolated `node_modules/.please/` store.
+
 ## [1.1.0] - 2026-12-20
 
 ### Changed
