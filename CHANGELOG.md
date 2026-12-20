@@ -9,6 +9,20 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-20
+
+### Changed
+
+- Removed the `window` test shim (`window.Deno`, `window.test`, `window.it`,
+  `window.describe`, `window.expect`) injected by `browser.go` before evaluating
+  browser test bundles. `ts_browser_test` now imports
+  `{ describe, expect, it, test }` from `"vitest"` (type-checked against
+  `vitest_toolchain` and bundled with a browser-side `"vitest"` adapter module).
+- Cleaned up complexity findings across
+  `tools/please_ts/{bunenv,compile,npmcache,testrunner}`, removed dead Deno
+  cache helpers (`freeze-cache`, `npmcache/freeze.go`, `npmcache/private.go`),
+  and updated remaining `ts` docstrings.
+
 ## [1.0.0] - 2026-12-20
 
 ### Changed

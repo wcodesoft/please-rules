@@ -34,18 +34,24 @@ func (opts RunOptions) runBrowserTest(resultsFile string) error {
 	}
 	defer os.RemoveAll(tmpDir)
 
-	// 1. Bundle test files for the browser environment
+	// 1. Bundle test files with the browser-side "vitest" harness module
+	entryPath, harnessPath, err := prepareBrowserBundleEntry(tmpDir, opts.Srcs[0])
+	if err != nil {
+		_ = writeFallbackJUnit(resultsFile, opts.Srcs, err)
+		return err
+	}
+
 	bundleOut := filepath.Join(tmpDir, "test_bundle.js")
-	mainSrc := opts.Srcs[0]
 	bundleOpts := bundle.Options{
 		Bun:        opts.Bun,
 		Out:        bundleOut,
-		Main:       mainSrc,
+		Main:       entryPath,
 		Srcs:       opts.Srcs,
 		Deps:       opts.Deps,
 		ModuleName: opts.ModuleName,
 		Format:     "iife",
 		Target:     "browser",
+		ExtraPaths: map[string]string{"vitest": harnessPath},
 	}
 	if err := bundle.Run(bundleOpts); err != nil {
 		_ = writeFallbackJUnit(resultsFile, opts.Srcs, err)
@@ -211,42 +217,7 @@ func (opts RunOptions) runBrowserTest(resultsFile string) error {
 		return fmt.Errorf("failed preparing browser DOM: %w", evalErr)
 	}
 
-	// 3. Inject test harness into browser
-	harnessJS := `(() => {
-		window.__TESTS__ = [];
-		window.Deno = window.Deno || {};
-		window.Deno.test = function(nameOrObj, fn) {
-			if (typeof nameOrObj === 'object') {
-				window.__TESTS__.push({ name: nameOrObj.name, fn: fn || nameOrObj.fn });
-			} else {
-				window.__TESTS__.push({ name: nameOrObj, fn: fn });
-			}
-		};
-		window.test = window.Deno.test;
-		window.it = window.test;
-		window.describe = function(name, fn) { fn(); };
-		window.expect = function(actual) {
-			return {
-				toBe: function(expected) {
-					if (actual !== expected) throw new Error('Expected ' + expected + ' but got ' + actual);
-				},
-				toEqual: function(expected) {
-					if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error('Expected ' + JSON.stringify(expected) + ' but got ' + JSON.stringify(actual));
-				},
-				toBeTruthy: function() {
-					if (!actual) throw new Error('Expected truthy but got ' + actual);
-				},
-				toBeFalsy: function() {
-					if (actual) throw new Error('Expected falsy but got ' + actual);
-				}
-			};
-		};
-	})()`
-	if _, err := client.Evaluate(harnessJS); err != nil {
-		_ = writeFallbackJUnit(resultsFile, opts.Srcs, err)
-		return fmt.Errorf("failed injecting test harness: %w", err)
-	}
-
+	// 3. Inject snapshot/screenshot helpers (test API comes from the bundled "vitest" module)
 	if _, err := client.Evaluate(snapshotHelperJS); err != nil {
 		_ = writeFallbackJUnit(resultsFile, opts.Srcs, err)
 		return fmt.Errorf("failed injecting snapshot helper: %w", err)
@@ -280,18 +251,7 @@ func (opts RunOptions) runBrowserTest(resultsFile string) error {
 		if (!document.body && document.documentElement) {
 			document.documentElement.appendChild(document.createElement('body'));
 		}
-		const results = [];
-		for (const t of window.__TESTS__) {
-			const start = performance.now();
-			let err = null;
-			try {
-				await t.fn();
-			} catch (e) {
-				err = (e && e.stack) ? e.stack : String(e);
-			}
-			const duration = (performance.now() - start) / 1000;
-			results.push({ name: t.name, duration: duration, error: err || "" });
-		}
+		const results = await globalThis.__PLEASE_RUN_TESTS__();
 		return { tests: results, snapshots: window.__SNAPSHOTS__ };
 	})()`
 

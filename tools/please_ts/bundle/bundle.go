@@ -22,6 +22,7 @@ type Options struct {
 	Minify     bool
 	Sourcemap  bool
 	Flags      []string
+	ExtraPaths map[string]string
 }
 
 // Run bundles the source files and all staged dependencies into a single asset using `bun build`.
@@ -47,6 +48,7 @@ func Run(opts Options) error {
 		ModuleName: opts.ModuleName,
 		Srcs:       opts.Srcs,
 		Deps:       opts.Deps,
+		ExtraPaths: opts.ExtraPaths,
 	})
 	if err != nil {
 		return fmt.Errorf("failed preparing bundle environment: %w", err)

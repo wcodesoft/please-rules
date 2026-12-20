@@ -1,17 +1,8 @@
 /// <reference lib="dom" />
+import { expect, test } from "vitest";
 import { CounterComponent } from "@test/browser/counter";
 
-declare const Deno: {
-  test: (name: string, fn: () => void | Promise<void>) => void;
-};
-declare const expect: (actual: any) => {
-  toBe: (expected: any) => void;
-  toEqual: (expected: any) => void;
-  toBeTruthy: () => void;
-  toBeFalsy: () => void;
-};
-
-Deno.test("CounterComponent initializes with default value", () => {
+test("CounterComponent initializes with default value", () => {
   const container = document.createElement("div");
   const body = document.body || document.documentElement;
   body.appendChild(container);
@@ -25,7 +16,7 @@ Deno.test("CounterComponent initializes with default value", () => {
   body.removeChild(container);
 });
 
-Deno.test("CounterComponent increments, decrements, and resets", () => {
+test("CounterComponent increments, decrements, and resets", () => {
   const container = document.createElement("div");
   const body = document.body || document.documentElement;
   body.appendChild(container);
@@ -53,7 +44,7 @@ Deno.test("CounterComponent increments, decrements, and resets", () => {
   body.removeChild(container);
 });
 
-Deno.test("Browser Web APIs localStorage and userAgent work hermetically", () => {
+test("Browser Web APIs localStorage and userAgent work hermetically", () => {
   try {
     localStorage.setItem("please_browser_test_key", "hermetic_chrome");
     expect(localStorage.getItem("please_browser_test_key")).toBe("hermetic_chrome");

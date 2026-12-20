@@ -783,6 +783,7 @@ def ts_browser_test(
 
     compile_tools = {"TOOL": [_ts_tool()]}
     tsc_arg = _tsc_tool_arg(compile_tools)
+    vitest_compile_arg = _vitest_tool_arg(compile_tools)
 
     test_tools = {"TOOL": [_ts_tool()]}
     bun_arg = _bun_tool_arg(test_tools)
@@ -798,6 +799,7 @@ def ts_browser_test(
         '--deps "${DEPS:-}"',
         f'--module-name "{resolved_module}"' if resolved_module else "",
         tsc_arg,
+        vitest_compile_arg,
         flags_str,
     ]
     compile_cmd = _join_cmd("$TOOLS_TOOL compile", compile_args)

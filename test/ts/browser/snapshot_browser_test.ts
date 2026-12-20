@@ -1,14 +1,12 @@
 /// <reference lib="dom" />
-declare const Deno: {
-  test: (name: string, fn: () => void | Promise<void>) => void;
-};
+import { test } from "vitest";
 declare const expectComputedStyles: (
   name: string,
   selector: string,
   props: string[],
 ) => void;
 
-Deno.test("computed styles of a styled card match the golden", () => {
+test("computed styles of a styled card match the golden", () => {
   const style = document.createElement("style");
   style.textContent = `
     .card { display: flex; padding: 8px; color: rgb(200, 0, 0); }
