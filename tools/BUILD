@@ -1,13 +1,13 @@
-_VERSION = "1.0.1"
+_VERSION = "1.1.0"
 
 remote_file(
     name = "please_ts",
     binary = True,
     hashes = [
-    "c1fe1f670e940d70b52f6ce0653ae15a2ededb46afa88cf59688ee008d16f97d",  # linux_amd64
-    "7bef89e64a10dbbc041f98518ebbdb5884def8dcc669d87c55377b59a05e68f5",  # linux_arm64
-    "367d11de266759205551d698abeaff46d3c10fb868d8f142bec700cbe7b9b3b0",  # darwin_amd64
-    "c2511dd1e797706241fd58b6c6f392798d97eeb40e60d9e3d0a843ff12098f2d",  # darwin_arm64
+    "0291ee5458684845b0db5c702b44d742d8629e5e32530b888e51480ec0c8ea2e",  # linux_amd64
+    "6e68a659dea3274b19079f20bb453827a8a53bcc1f826a49a8ea726c4dc339ba",  # linux_arm64
+    "97deae4991a56bbefad701836c6cbeb1741c2ec1dce02c65ca7c2bf5117f555f",  # darwin_amd64
+    "fbd032ca579ecb9ac6b3e99edb0df9670efe9b6208966be1946deea666f2b599",  # darwin_arm64
 ],
     url = f"https://github.com/wcodesoft/please-rules/releases/download/ts-v{_VERSION}/please_ts-{_VERSION}-{CONFIG.OS}_{CONFIG.ARCH}",
     visibility = ["PUBLIC"],
