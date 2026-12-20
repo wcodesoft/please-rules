@@ -40,6 +40,16 @@ jobs:
             exit 1
           fi
 
+      - name: Cache Please & Toolchains
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.please
+            ~/.cache/please
+          key: please-${{ matrix.language }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.plzconfig', 'pleasew', 'plugins/BUILD', 'third_party/**', 'build_defs/**', 'tools/*_toolchain/**') }}
+          restore-keys: |
+            please-${{ matrix.language }}-${{ runner.os }}-${{ runner.arch }}-
+
       - name: Verify build & tests on ${{ matrix.language }}
         run: |
           ./pleasew --plain_output test //...

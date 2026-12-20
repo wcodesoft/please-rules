@@ -164,6 +164,17 @@ jobs:
           fi
           go test -v ./${TOOL}/...
 
+      - name: Cache Please & Toolchains
+        if: steps.meta.outputs.skip != 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.please
+            ~/.cache/please
+          key: please-${{ steps.meta.outputs.language }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.plzconfig', 'pleasew', 'plugins/BUILD', 'third_party/**', 'build_defs/**', 'tools/*_toolchain/**') }}
+          restore-keys: |
+            please-${{ steps.meta.outputs.language }}-${{ runner.os }}-${{ runner.arch }}-
+
       - name: Pre-build test suite (Please tests)
         if: steps.meta.outputs.skip != 'true'
         run: |
