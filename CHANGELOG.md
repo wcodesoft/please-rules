@@ -9,6 +9,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-20
+
 ### Changed
 
 - Replaced Deno with hermetic Bun (`1.5.0`) and native TypeScript `tsc`
