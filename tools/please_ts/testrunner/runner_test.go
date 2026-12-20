@@ -85,3 +85,29 @@ func TestBoolToIntMatrix(t *testing.T) {
 		})
 	}
 }
+
+func TestRunRejectsUnsupportedRunner(t *testing.T) {
+	cases := []struct {
+		name   string
+		runner string
+	}{
+		{name: "deno runner rejected", runner: "deno"},
+		{name: "bun runner rejected", runner: "bun"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := (RunOptions{
+				Runner:      tc.runner,
+				Srcs:        []string{"a_test.ts"},
+				ResultsFile: filepath.Join(t.TempDir(), "test.results"),
+			}).Run()
+			if err == nil {
+				t.Fatalf("expected error for runner %q, got nil", tc.runner)
+			}
+			if !strings.Contains(err.Error(), "unsupported test runner") {
+				t.Errorf("err = %q, want substring %q", err.Error(), "unsupported test runner")
+			}
+		})
+	}
+}

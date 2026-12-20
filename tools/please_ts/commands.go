@@ -25,10 +25,10 @@ func handleCompile(args []string) error {
 	out := cmd.String("out", "", "Output path/directory for the compiled library")
 	srcsFlag := cmd.String("srcs", "", "Comma-separated sources")
 	depsFlag := cmd.String("deps", "", "Comma-separated dependency paths")
-	deno := cmd.String("deno", "deno", "Path to deno binary")
+	tsc := cmd.String("tsc", "tsc", "Path to tsc binary")
 	moduleName := cmd.String("module-name", "", "Module name or package specifier alias")
-	flags := cmd.String("flags", "", "Additional deno check flags")
-	vitestDir := cmd.String("vitest-dir", "", "Path to hermetic Vitest cache directory")
+	flags := cmd.String("flags", "", "Additional tsc flags")
+	vitestDir := cmd.String("vitest-dir", "", "Path to hermetic Vitest toolchain directory")
 	embedDeps := cmd.Bool("embed-deps", false, "Copy the transitive dependencies into the output, so a consumer that stages only this output finds them")
 
 	if err := cmd.Parse(args); err != nil {
@@ -46,7 +46,7 @@ func handleCompile(args []string) error {
 	}
 
 	opts := compile.Options{
-		Deno:       *deno,
+		Tsc:        *tsc,
 		Out:        *out,
 		Srcs:       srcs,
 		Deps:       deps,
@@ -68,15 +68,13 @@ func handleBundle(args []string) error {
 	main := cmd.String("main", "", "Main entry point file")
 	srcsFlag := cmd.String("srcs", "", "Comma-separated sources")
 	depsFlag := cmd.String("deps", "", "Comma-separated dependency paths")
-	deno := cmd.String("deno", "deno", "Path to deno binary")
-	bundlerTool := cmd.String("bundler-tool", "", "External bundler executable (e.g. esbuild)")
-	esbuildBinary := cmd.String("esbuild-binary", "", "Pinned esbuild executable, used to bundle npm packages")
-	esbuildCacheVersion := cmd.String("esbuild-cache-version", "", "Directory esbuild-<version> under DENO_DIR/dl where this Deno looks for esbuild (default: known per Deno version)")
+	bun := cmd.String("bun", "bun", "Path to bun binary")
 	moduleName := cmd.String("module-name", "", "Module name alias")
-	format := cmd.String("format", "esm", "Bundle format (esm or iife)")
+	format := cmd.String("format", "esm", "Bundle format (esm, iife, or cjs)")
+	target := cmd.String("target", "", "Bundle target (browser, bun, or node)")
 	minify := cmd.Bool("minify", false, "Minify bundled output")
 	sourcemap := cmd.Bool("sourcemap", false, "Generate source map")
-	flags := cmd.String("flags", "", "Additional bundler flags")
+	flags := cmd.String("flags", "", "Additional bun build flags")
 
 	if err := cmd.Parse(args); err != nil {
 		return err
@@ -92,18 +90,14 @@ func handleBundle(args []string) error {
 	}
 
 	opts := bundle.Options{
-		Deno:        *deno,
-		BundlerTool: *bundlerTool,
-
-		EsbuildBinary:       *esbuildBinary,
-		EsbuildCacheVersion: *esbuildCacheVersion,
-
+		Bun:        *bun,
 		Out:        *out,
 		Main:       *main,
 		Srcs:       srcs,
 		Deps:       deps,
 		ModuleName: *moduleName,
 		Format:     *format,
+		Target:     *target,
 		Minify:     *minify,
 		Sourcemap:  *sourcemap,
 		Flags:      extraFlags,
@@ -181,9 +175,10 @@ func handleBinary(args []string) error {
 	main := cmd.String("main", "", "Main entry point file")
 	srcsFlag := cmd.String("srcs", "", "Comma-separated sources")
 	depsFlag := cmd.String("deps", "", "Comma-separated dependency paths")
-	deno := cmd.String("deno", "deno", "Path to deno binary")
+	bun := cmd.String("bun", "bun", "Path to bun binary")
 	moduleName := cmd.String("module-name", "", "Module name alias")
-	flags := cmd.String("flags", "", "Additional deno compile flags")
+	trim := cmd.Bool("trim", true, "Pass --trim to bun build --compile to strip unused runtime APIs")
+	flags := cmd.String("flags", "", "Additional bun build --compile flags")
 
 	if err := cmd.Parse(args); err != nil {
 		return err
@@ -199,12 +194,13 @@ func handleBinary(args []string) error {
 	}
 
 	opts := binary.Options{
-		Deno:       *deno,
+		Bun:        *bun,
 		Out:        *out,
 		Main:       *main,
 		Srcs:       srcs,
 		Deps:       deps,
 		ModuleName: *moduleName,
+		Trim:       *trim,
 		Flags:      extraFlags,
 	}
 	return binary.Run(opts)
@@ -216,8 +212,8 @@ func handleTestRunner(args []string) error {
 		fmt.Fprintf(cmd.Output(), "Usage:\n  please_ts testrunner [options] [-- sources...]\n\nOptions:\n")
 		cmd.PrintDefaults()
 	}
-	deno := cmd.String("deno", "deno", "Path to deno binary")
-	runner := cmd.String("runner", "deno", "Test runner to use (deno or vitest)")
+	bun := cmd.String("bun", "bun", "Path to bun binary")
+	runner := cmd.String("runner", "vitest", "Test runner to use (vitest or browser)")
 	srcsFlag := cmd.String("srcs", "", "Comma-separated sources")
 	depsFlag := cmd.String("deps", "", "Comma-separated dependency paths")
 	moduleName := cmd.String("module-name", "", "Module name alias")
@@ -227,8 +223,7 @@ func handleTestRunner(args []string) error {
 	lcovFile := cmd.String("lcov-file", "", "Path to write the raw lcov report (functions and branches)")
 	browser := cmd.String("browser", "", "Browser engine for browser tests (chromium, firefox, webkit)")
 	browserBinary := cmd.String("browser-binary", "", "Path to hermetic browser executable")
-	vitestDir := cmd.String("vitest-dir", "", "Path to hermetic Vitest cache directory")
-	esbuildBinary := cmd.String("esbuild-binary", "", "Pinned esbuild executable, used to bundle npm packages for browser tests")
+	vitestDir := cmd.String("vitest-dir", "", "Path to hermetic Vitest toolchain directory")
 
 	viewport := cmd.String("viewport", "", "Browser tests: emulated viewport as WIDTHxHEIGHT")
 	snapshotsFlag := cmd.String("snapshots", "", "Browser tests: comma-separated golden JSON files for expectComputedStyles")
@@ -249,8 +244,7 @@ func handleTestRunner(args []string) error {
 	deps := compile.ExpandCommaSeparated([]string{*depsFlag})
 
 	opts := testrunner.RunOptions{
-		EsbuildBinary: *esbuildBinary,
-		Deno:          *deno,
+		Bun:           *bun,
 		Runner:        *runner,
 		Srcs:          srcs,
 		Deps:          deps,

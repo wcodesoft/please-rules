@@ -5,88 +5,116 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"tools/please_ts/npmcache"
 )
 
-func TestOptionsValidation(t *testing.T) {
-	err := Run(Options{})
-	if err == nil {
-		t.Errorf("expected error when Main is empty")
+func TestBuildCompileArgs(t *testing.T) {
+	cases := []struct {
+		name     string
+		opts     Options
+		wantHas  []string
+		wantMiss []string
+	}{
+		{
+			name: "trim enabled includes --trim",
+			opts: Options{
+				Main:  "main.ts",
+				Out:   "out/app",
+				Trim:  true,
+				Flags: []string{"--minify"},
+			},
+			wantHas: []string{
+				"--tsconfig-override=/tmp/tsconfig.json",
+				"--no-install",
+				"build",
+				"--compile",
+				"--trim",
+				"--outfile=out/app",
+				"--minify",
+			},
+		},
+		{
+			name: "trim disabled omits --trim",
+			opts: Options{
+				Main: "main.ts",
+				Out:  "out/app",
+				Trim: false,
+			},
+			wantHas:  []string{"--compile", "--outfile=out/app"},
+			wantMiss: []string{"--trim"},
+		},
 	}
 
-	err = Run(Options{Main: "main.ts"})
-	if err == nil {
-		t.Errorf("expected error when Out is empty")
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := strings.Join(buildCompileArgs(tc.opts, "/tmp/tsconfig.json"), " ")
+			for _, want := range tc.wantHas {
+				if !strings.Contains(got, want) {
+					t.Errorf("buildCompileArgs missing %q in %q", want, got)
+				}
+			}
+			for _, miss := range tc.wantMiss {
+				if strings.Contains(got, miss) {
+					t.Errorf("buildCompileArgs should not contain %q in %q", miss, got)
+				}
+			}
+		})
 	}
 }
 
-// fakeDeno writes a `deno` that records its arguments and the files below DENO_DIR/npm.
-func fakeDeno(t *testing.T) (bin, log string) {
-	t.Helper()
-	dir := t.TempDir()
-	log = filepath.Join(dir, "calls.log")
-	bin = filepath.Join(dir, "deno")
-	script := `#!/bin/sh
-{
-  echo "args: $*"
-  (cd "$DENO_DIR" && find npm -type d 2>/dev/null | sort | sed 's/^/dir: /')
-} >> "` + log + `"
-out=""
-while [ $# -gt 0 ]; do if [ "$1" = "-o" ]; then out="$2"; fi; shift; done
-[ -n "$out" ] && echo binary > "$out"
-`
-	if err := os.WriteFile(bin, []byte(script), 0755); err != nil {
-		t.Fatal(err)
-	}
-	return bin, log
-}
-
-func inDir(t *testing.T) string {
-	t.Helper()
+func TestRunInvokesBunCompileOffline(t *testing.T) {
 	dir := t.TempDir()
 	old, _ := os.Getwd()
 	if err := os.Chdir(dir); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chdir(old) })
-	return dir
-}
 
-func TestRunUsesTheNpmCacheSlicesOfItsDependenciesOffline(t *testing.T) {
-	dir := inDir(t)
-	slice := filepath.Join(dir, "third_party", "debug")
-	if err := os.MkdirAll(filepath.Join(slice, "npm", "registry.npmjs.org", "debug", "4.3.7"), 0755); err != nil {
+	if err := os.WriteFile("main.ts", []byte("console.log('ok');\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := npmcache.Write(slice, npmcache.Slice{Name: "debug", Version: "4.3.7", Specifier: "npm:debug@4.3.7"}); err != nil {
-		t.Fatal(err)
-	}
-	deno, log := fakeDeno(t)
 
-	if err := Run(Options{Deno: deno, Out: "bin/app", Main: "main.ts", Srcs: []string{"main.ts"}}); err != nil {
+	argsFile := filepath.Join(dir, "args.txt")
+	fakeBun := filepath.Join(dir, "fake_bun")
+	script := "#!/usr/bin/env bash\nprintf '%s\\n' \"$@\" > " + argsFile + "\n"
+	if err := os.WriteFile(fakeBun, []byte(script), 0755); err != nil {
 		t.Fatal(err)
 	}
-	data, _ := os.ReadFile(log)
-	calls := string(data)
-	for _, want := range []string{
-		"args: compile --no-remote --unstable-detect-cjs --import-map .import_map.json -o bin/app --cached-only main.ts",
-		"dir: npm/registry.npmjs.org/debug/4.3.7", // the slice was merged into the per-run DENO_DIR
-	} {
-		if !strings.Contains(calls, want) {
-			t.Errorf("missing %q in:\n%s", want, calls)
-		}
-	}
-}
 
-func TestRunWithoutNpmPackagesDoesNotRestrictDenoToTheCache(t *testing.T) {
-	inDir(t)
-	deno, log := fakeDeno(t)
-	if err := Run(Options{Deno: deno, Out: "app", Main: "main.ts", Srcs: []string{"main.ts"}}); err != nil {
-		t.Fatal(err)
+	outPath := filepath.Join(dir, "out", "app")
+	if err := Run(Options{
+		Bun:   fakeBun,
+		Out:   outPath,
+		Main:  "main.ts",
+		Srcs:  []string{"main.ts"},
+		Trim:  true,
+		Flags: []string{"--minify"},
+	}); err != nil {
+		t.Fatalf("Run: %v", err)
 	}
-	data, _ := os.ReadFile(log)
-	if strings.Contains(string(data), "--cached-only") {
-		t.Errorf("--cached-only without npm packages:\n%s", data)
+
+	raw, err := os.ReadFile(argsFile)
+	if err != nil {
+		t.Fatalf("read args: %v", err)
+	}
+	got := string(raw)
+
+	cases := []struct {
+		name string
+		want string
+	}{
+		{name: "uses tsconfig override", want: "--tsconfig-override="},
+		{name: "disables auto-install", want: "--no-install"},
+		{name: "passes --compile", want: "--compile"},
+		{name: "passes --trim", want: "--trim"},
+		{name: "passes outfile", want: "--outfile=" + outPath},
+		{name: "forwards extra flags", want: "--minify"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if !strings.Contains(got, tc.want) {
+				t.Errorf("bun args missing %q:\n%s", tc.want, got)
+			}
+		})
 	}
 }

@@ -38,6 +38,6 @@ ts_browser_test(
 
 ts_test(
     name = "third_party_transitive_deno_test",
-    srcs = ["third_party_transitive_test.ts"],
+    srcs = ["third_party_transitive_vitest_test.ts"],
     deps = ["//test/ts/transitive_deps/styled"],
 )

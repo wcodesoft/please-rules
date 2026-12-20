@@ -38,15 +38,14 @@ func (opts RunOptions) runBrowserTest(resultsFile string) error {
 	bundleOut := filepath.Join(tmpDir, "test_bundle.js")
 	mainSrc := opts.Srcs[0]
 	bundleOpts := bundle.Options{
-		Deno:       opts.Deno,
+		Bun:        opts.Bun,
 		Out:        bundleOut,
 		Main:       mainSrc,
 		Srcs:       opts.Srcs,
 		Deps:       opts.Deps,
 		ModuleName: opts.ModuleName,
 		Format:     "iife",
-
-		EsbuildBinary: opts.EsbuildBinary,
+		Target:     "browser",
 	}
 	if err := bundle.Run(bundleOpts); err != nil {
 		_ = writeFallbackJUnit(resultsFile, opts.Srcs, err)

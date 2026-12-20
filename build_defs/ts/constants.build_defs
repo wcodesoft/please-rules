@@ -1,33 +1,68 @@
 """
-Constants and target mappings for TypeScript and Deno build definitions.
+Constants and target mappings for TypeScript (Bun + tsc) build definitions.
 """
 
-DEFAULT_DENO_VERSION = "2.9.7"
+DEFAULT_BUN_VERSION = "1.5.0"
+DEFAULT_TSC_VERSION = "7.1.2"
 DEFAULT_VITEST_VERSION = "5.0.1"
 
-DENO_PLATFORM_MAP = {
+BUN_PLATFORM_MAP = {
     "linux_amd64": {
-        "url": "https://github.com/denoland/deno/releases/download/v2.9.7/deno-x86_64-unknown-linux-gnu.zip",
-        "hash": "c6527f24f4b16031d3ae4fa9f658d5f11534c8d84ce7dc8502420280919c3490",
+        "url": "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64.zip",
+        "hash": "a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e",
     },
     "linux_arm64": {
-        "url": "https://github.com/denoland/deno/releases/download/v2.9.7/deno-aarch64-unknown-linux-gnu.zip",
-        "hash": "c832298b1ad4422481334855f6003e0f54145762c5a134f20a489511d2f65bbf",
+        "url": "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-aarch64.zip",
+        "hash": "24f0230bcb70747cf48920197a22ba4e057d67636381a3a764b6a77f7062f159",
     },
     "darwin_arm64": {
-        "url": "https://github.com/denoland/deno/releases/download/v2.9.7/deno-aarch64-apple-darwin.zip",
-        "hash": "5cd46d6268f6f78f5d88bdc7159d20bd44cdaa4b3303474839f87ec6fe7ae25c",
+        "url": "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-darwin-aarch64.zip",
+        "hash": "f194c2c97c18cf3b1e55b5be86bcc6f31d8fb614e196da266986df44027e6e67",
     },
     "darwin_amd64": {
-        "url": "https://github.com/denoland/deno/releases/download/v2.9.7/deno-x86_64-apple-darwin.zip",
-        "hash": "95daaff11c116a52ad54785e7914c8e9c9cdcaba793c5ed929c74ca2d8e6259a",
+        "url": "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-darwin-x64.zip",
+        "hash": "02fc11bf84ae4fc0ff8b63e744f4e25599a277109e144f65b0e2f491bc9e29d5",
     },
 }
 
-# The esbuild that `deno bundle` runs, as the npm package that carries its binary. Deno looks for
-# it under DENO_DIR/dl/esbuild-<version> and downloads its own otherwise: the version here must be
-# the one the default Deno version (above) uses, and tools/please_ts/bundle/denobundle.go maps
-# the Deno version to the directory name.
+TSC_PLATFORM_MAP = {
+    "linux_amd64": {
+        "url": "https://registry.npmjs.org/@typescript/typescript-linux-x64/-/typescript-linux-x64-7.1.2.tgz",
+        "hash": "aebf2043dea481bfe914e5c5243c3cd988ab3b390a412340de0f96583938e866",
+    },
+    "linux_arm64": {
+        "url": "https://registry.npmjs.org/@typescript/typescript-linux-arm64/-/typescript-linux-arm64-7.1.2.tgz",
+        "hash": "4a04ab4ee5df406b2de7fa09e8c32bdb6992d759cb7d646e176e19bbd8f2d7ea",
+    },
+    "darwin_arm64": {
+        "url": "https://registry.npmjs.org/@typescript/typescript-darwin-arm64/-/typescript-darwin-arm64-7.1.2.tgz",
+        "hash": "2b7fe05be9042551561fe37c9e5e9056d2dd44682593e236246a99c45698e673",
+    },
+    "darwin_amd64": {
+        "url": "https://registry.npmjs.org/@typescript/typescript-darwin-x64/-/typescript-darwin-x64-7.1.2.tgz",
+        "hash": "d1765962e9176fda231636bcf6e7b42ac0db538dcf52f01c93786a6cd27a1c60",
+    },
+}
+
+BUN_TYPE_PACKAGES = {
+    "@types/bun": {
+        "url": "https://registry.npmjs.org/@types/bun/-/bun-1.5.0.tgz",
+        "hash": "b9bd30b7c2c4ea7e017a8006183499891cadfcee4da0d4356958680ad558ad97",
+    },
+    "bun-types": {
+        "url": "https://registry.npmjs.org/bun-types/-/bun-types-1.5.0.tgz",
+        "hash": "c9810db7e63ae07af52ec0c53148f3e2fd3a0f33d8af6994b9db5c7463c19f72",
+    },
+    "@types/node": {
+        "url": "https://registry.npmjs.org/@types/node/-/node-26.6.12.tgz",
+        "hash": "6f95258fb2191ed1bd8b5c4e5408e90493e21d33458e14223328612bb2dd7cc2",
+    },
+    "undici-types": {
+        "url": "https://registry.npmjs.org/undici-types/-/undici-types-8.14.1.tgz",
+        "hash": "9e05eb35791cf4db86a35f696209040d0964378c6da428c32d99b46cd29b1992",
+    },
+}
+
 DEFAULT_ESBUILD_VERSION = "0.25.5"
 
 ESBUILD_PLATFORM_MAP = {

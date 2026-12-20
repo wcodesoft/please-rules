@@ -1,13 +1,39 @@
 # Changelog
 
-All notable changes to the TypeScript / Deno rules plugin will be documented in
-this file.
+All notable changes to the TypeScript rules plugin will be documented in this
+file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+### Changed
+
+- Replaced Deno with hermetic Bun (`1.5.0`) and native TypeScript `tsc`
+  (`7.1.2`) in `ts_toolchain` (with SHA-256-pinned `@types/bun`, `bun-types`,
+  `@types/node`, and `undici-types`). Plugin config uses `BunTool` and `TscTool`
+  in place of `DenoTool`.
+- `ts_library` type-checks with native `tsc` against a sandbox-local
+  `tsconfig.json` (`strict: true`, `noImplicitAny: false` by default so untyped
+  third-party npm packages work without `@types/*` stubs; pass
+  `flags = ["--noImplicitAny"]` to enforce strict implicit-any checks) and an
+  isolated hardlinked `node_modules/.please/` store materialized from staged
+  `ts_module` and `ts_npm_module` targets.
+- `ts_test` uses Vitest running on Bun (`runner = "vitest"`) as the default and
+  only unit test runner, emitting JUnit XML and real `FN`/`FNDA`/`BRDA` LCOV
+  coverage via `@vitest/coverage-v8` with no Node.js dependency. `Deno.test` and
+  `Deno.*` APIs are removed.
+- `ts_bundle` and `ts_browser_test` bundle first-party and third-party npm
+  sources through `bun build --no-install` in one code path (removing
+  `deno bundle` and its `esbuild` cache coupling). `css_bundle` keeps using
+  `esbuild_toolchain`.
+- `ts_binary` compiles standalone executables offline via
+  `bun build --compile --trim` with `trim = True` by default (pass
+  `trim = False` to keep unused Bun/Node runtime APIs).
+- `vitest_toolchain` installs a read-only `node_modules` tree with Bun rather
+  than a mutable Deno cache.
 
 ## [0.11.1] - 2026-11-15
 

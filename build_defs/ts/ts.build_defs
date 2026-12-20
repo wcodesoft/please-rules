@@ -1,18 +1,27 @@
 """
-Please build definitions for hermetic TypeScript and Deno rules.
+Please build definitions for hermetic TypeScript (Bun + tsc) rules.
 """
 subinclude("//build_defs/ts:constants")
 
 def _ts_tool():
     return CONFIG.TS.PLEASE_TS_TOOL
 
-def _deno_tool_arg(tools):
-    tool = CONFIG.TS.DENO_TOOL
-    if tool and tool != "deno" and (tool.startswith("//") or tool.startswith("///") or tool.startswith(":")):
-        tools["DENO"] = [tool]
-        return '--deno "$TOOLS_DENO"'
-    elif tool and tool != "deno":
-        return f"--deno '{tool}'"
+def _bun_tool_arg(tools):
+    tool = CONFIG.TS.BUN_TOOL
+    if tool and tool != "bun" and (tool.startswith("//") or tool.startswith("///") or tool.startswith(":")):
+        tools["BUN"] = [tool]
+        return '--bun "$TOOLS_BUN"'
+    elif tool and tool != "bun":
+        return f"--bun '{tool}'"
+    return ""
+
+def _tsc_tool_arg(tools):
+    tool = CONFIG.TS.TSC_TOOL
+    if tool and tool != "tsc" and (tool.startswith("//") or tool.startswith("///") or tool.startswith(":")):
+        tools["TSC"] = [tool]
+        return '--tsc "$TOOLS_TSC"'
+    elif tool and tool != "tsc":
+        return f"--tsc '{tool}'"
     return ""
 
 def _browser_tool_arg(tools, browser_binary = ""):
@@ -66,51 +75,111 @@ def _resolve_module_name(name: str, module_name: str = "") -> str:
 
 def ts_toolchain(
         name: str = "toolchain",
-        version: str = DEFAULT_DENO_VERSION,
-        deno_url: str = "",
-        deno_hash: str = "",
+        version: str = DEFAULT_BUN_VERSION,
+        tsc_version: str = DEFAULT_TSC_VERSION,
+        bun_url: str = "",
+        bun_hash: str = "",
+        tsc_url: str = "",
+        tsc_hash: str = "",
         target_platform: str = "",
         labels: list = None,
         visibility: list = None):
-    """Assembles a 100% hermetic Deno compiler and runtime sysroot."""
+    """Assembles a 100% hermetic Bun runtime + native TypeScript (tsc) + Bun/Node types sysroot."""
     plat = target_platform or f"{CONFIG.OS}_{CONFIG.ARCH}"
-    deno_info = DENO_PLATFORM_MAP.get(plat, DENO_PLATFORM_MAP["linux_amd64"])
+    bun_info = BUN_PLATFORM_MAP.get(plat, BUN_PLATFORM_MAP["linux_amd64"])
+    tsc_info = TSC_PLATFORM_MAP.get(plat, TSC_PLATFORM_MAP["linux_amd64"])
 
-    dl_url = deno_url or deno_info["url"]
-    resolved_hash = deno_hash or deno_info["hash"]
-
-    dl_target = f"_{name}_deno_dl"
+    bun_dl = f"_{name}_bun_dl"
     remote_file(
-        name = dl_target,
-        url = dl_url,
-        hashes = [resolved_hash] if resolved_hash else [],
+        name = bun_dl,
+        url = bun_url or bun_info["url"],
+        hashes = [bun_hash or bun_info["hash"]],
+        out = f"{name}_bun.zip",
+    )
+
+    tsc_dl = f"_{name}_tsc_dl"
+    remote_file(
+        name = tsc_dl,
+        url = tsc_url or tsc_info["url"],
+        hashes = [tsc_hash or tsc_info["hash"]],
+        out = f"{name}_tsc.tgz",
+    )
+
+    types_bun_dl = f"_{name}_types_bun_dl"
+    remote_file(
+        name = types_bun_dl,
+        url = BUN_TYPE_PACKAGES["@types/bun"]["url"],
+        hashes = [BUN_TYPE_PACKAGES["@types/bun"]["hash"]],
+        out = f"{name}_types_bun.tgz",
+    )
+
+    bun_types_dl = f"_{name}_bun_types_dl"
+    remote_file(
+        name = bun_types_dl,
+        url = BUN_TYPE_PACKAGES["bun-types"]["url"],
+        hashes = [BUN_TYPE_PACKAGES["bun-types"]["hash"]],
+        out = f"{name}_bun_types.tgz",
+    )
+
+    types_node_dl = f"_{name}_types_node_dl"
+    remote_file(
+        name = types_node_dl,
+        url = BUN_TYPE_PACKAGES["@types/node"]["url"],
+        hashes = [BUN_TYPE_PACKAGES["@types/node"]["hash"]],
+        out = f"{name}_types_node.tgz",
+    )
+
+    undici_types_dl = f"_{name}_undici_types_dl"
+    remote_file(
+        name = undici_types_dl,
+        url = BUN_TYPE_PACKAGES["undici-types"]["url"],
+        hashes = [BUN_TYPE_PACKAGES["undici-types"]["hash"]],
+        out = f"{name}_undici_types.tgz",
     )
 
     cmd = """
-mkdir -p "$OUT/bin"
+set -euo pipefail
+mkdir -p "$OUT/bin" "$OUT/tsc" "$OUT/types/node_modules/@types/bun" "$OUT/types/node_modules/bun-types" "$OUT/types/node_modules/@types/node" "$OUT/types/node_modules/undici-types"
 TMP_DIR=$(mktemp -d)
 if command -v unzip >/dev/null 2>&1; then
-  unzip -q "$SRCS" -d "$TMP_DIR"
+  unzip -q "$SRCS_BUN" -d "$TMP_DIR"
 else
-  python3 -m zipfile -e "$SRCS" "$TMP_DIR"
+  python3 -m zipfile -e "$SRCS_BUN" "$TMP_DIR"
 fi
-mv "$TMP_DIR/deno" "$OUT/bin/deno"
-chmod +x "$OUT/bin/deno"
+BUN_BIN=$(find "$TMP_DIR" -name bun -type f | head -n 1)
+mv "$BUN_BIN" "$OUT/bin/bun"
+chmod +x "$OUT/bin/bun"
 rm -rf "$TMP_DIR"
+
+tar -xzf "$SRCS_TSC" --strip-components=1 -C "$OUT/tsc"
+chmod +x "$OUT/tsc/lib/tsc"
+
+tar -xzf "$SRCS_TYPES_BUN" --strip-components=1 -C "$OUT/types/node_modules/@types/bun"
+tar -xzf "$SRCS_BUN_TYPES" --strip-components=1 -C "$OUT/types/node_modules/bun-types"
+tar -xzf "$SRCS_TYPES_NODE" --strip-components=1 -C "$OUT/types/node_modules/@types/node"
+tar -xzf "$SRCS_UNDICI_TYPES" --strip-components=1 -C "$OUT/types/node_modules/undici-types"
 """
 
     return build_rule(
         name = name,
-        srcs = [f":{dl_target}"],
+        srcs = {
+            "BUN": [f":{bun_dl}"],
+            "TSC": [f":{tsc_dl}"],
+            "TYPES_BUN": [f":{types_bun_dl}"],
+            "BUN_TYPES": [f":{bun_types_dl}"],
+            "TYPES_NODE": [f":{types_node_dl}"],
+            "UNDICI_TYPES": [f":{undici_types_dl}"],
+        },
         outs = [name],
         cmd = cmd,
         entry_points = {
-            "deno": f"{name}/bin/deno",
+            "bun": f"{name}/bin/bun",
+            "tsc": f"{name}/tsc/lib/tsc",
         },
         binary = True,
         visibility = visibility or ["PUBLIC"],
         labels = labels or ["ts", "toolchain"],
-        building_description = f"Assembling hermetic Deno toolchain {version}...",
+        building_description = f"Assembling hermetic Bun {version} + tsc {tsc_version} toolchain...",
     )
 
 def browser_toolchain(
@@ -200,24 +269,20 @@ def vitest_toolchain(
         version: str = DEFAULT_VITEST_VERSION,
         labels: list = None,
         visibility: list = None):
-    """Assembles a hermetic Vitest cache using Deno cache.
-
-    The versions of the cache's packages are chosen when it is built, by a window of time that
-    ends then, and Deno keeps the registry's whole list of versions beside them. Used on a later
-    day, Deno chooses again, sees newer versions in that list and fetches them into the cache while
-    a build runs (racing with the targets that copy it), or stops with `npm package not found in
-    cache` in a test run. So the lists are cut to the versions that are cached (`please_ts
-    freeze-cache`), and what Deno can choose is what is there, on any day.
-    """
+    """Assembles a hermetic Vitest node_modules tree using Bun."""
     tools = {"TOOL": [_ts_tool()]}
-    _deno_tool_arg(tools)
-    deno_cmd = "$TOOLS_DENO" if "DENO" in tools else "deno"
+    _bun_tool_arg(tools)
+    bun_cmd = "$TOOLS_BUN" if "BUN" in tools else "bun"
 
     cmd = f"""
+set -euo pipefail
 mkdir -p "$OUT"
-export DENO_DIR="$OUT"
-{deno_cmd} cache npm:vitest@{version} npm:@vitest/coverage-v8@{version}
-$TOOLS_TOOL freeze-cache --deno-dir "$OUT"
+BUN_ABS=$(realpath "{bun_cmd}")
+TMP_HOME=$(mktemp -d)
+trap 'rm -rf "$TMP_HOME"' EXIT
+cd "$OUT"
+printf '{{"private":true,"dependencies":{{"vitest":"{version}","@vitest/coverage-v8":"{version}"}}}}\\n' > package.json
+HOME="$TMP_HOME" BUN_INSTALL_CACHE_DIR="$TMP_HOME/cache" "$BUN_ABS" install --no-progress
 """
     return build_rule(
         name = name,
@@ -381,7 +446,7 @@ def ts_library(
     flags = flags or []
 
     tools = {"TOOL": [_ts_tool()]}
-    deno_arg = _deno_tool_arg(tools)
+    tsc_arg = _tsc_tool_arg(tools)
 
     flags_joined = " ".join(flags) if flags else ""
     flags_str = f"--flags '{flags_joined}'" if flags else ""
@@ -393,7 +458,7 @@ def ts_library(
         '--deps "${DEPS:-}"',
         "--embed-deps",
         f'--module-name "{resolved_module}"' if resolved_module else "",
-        deno_arg,
+        tsc_arg,
         flags_str,
     ]
     cmd = _join_cmd("$TOOLS_TOOL compile", compile_args)
@@ -419,10 +484,11 @@ def ts_binary(
         srcs: list = None,
         deps: list = None,
         module_name: str = "",
+        trim: bool = True,
         flags: list = None,
         visibility: list = None,
         labels: list = None):
-    """Compiles a TypeScript program into a standalone native executable via deno compile."""
+    """Compiles a TypeScript program into a standalone native executable via `bun build --compile`."""
     srcs = srcs or []
     deps = deps or []
     flags = flags or []
@@ -433,7 +499,7 @@ def ts_binary(
         srcs = srcs + [main]
 
     tools = {"TOOL": [_ts_tool()]}
-    deno_arg = _deno_tool_arg(tools)
+    bun_arg = _bun_tool_arg(tools)
 
     flags_joined = " ".join(flags) if flags else ""
     flags_str = f"--flags '{flags_joined}'" if flags else ""
@@ -445,7 +511,8 @@ def ts_binary(
         '--srcs "${SRCS:-}"',
         '--deps "${DEPS:-}"',
         f'--module-name "{resolved_module}"' if resolved_module else "",
-        deno_arg,
+        "--trim" if trim else "--trim=false",
+        bun_arg,
         flags_str,
     ]
     cmd = _join_cmd("$TOOLS_TOOL binary", compile_args)
@@ -472,13 +539,13 @@ def ts_bundle(
         deps: list = None,
         module_name: str = "",
         format: str = "esm",
+        target: str = "",
         minify: bool = False,
         sourcemap: bool = False,
-        bundler_tool: str = "",
         flags: list = None,
         visibility: list = None,
         labels: list = None):
-    """Bundles TypeScript / JavaScript sources into a single distribution asset."""
+    """Bundles TypeScript / JavaScript sources into a single distribution asset via `bun build`."""
     srcs = srcs or []
     deps = deps or []
     flags = flags or []
@@ -490,12 +557,10 @@ def ts_bundle(
         srcs = srcs + [main]
 
     tools = {"TOOL": [_ts_tool()]}
-    deno_arg = _deno_tool_arg(tools)
+    bun_arg = _bun_tool_arg(tools)
 
     flags_joined = " ".join(flags) if flags else ""
     flags_str = f"--flags '{flags_joined}'" if flags else ""
-
-    esbuild_arg = _esbuild_tool_arg(tools)
 
     resolved_module = _resolve_module_name(name, module_name)
     bundle_args = [
@@ -505,11 +570,10 @@ def ts_bundle(
         '--deps "${DEPS:-}"',
         f'--module-name "{resolved_module}"' if resolved_module else "",
         f'--format "{format}"',
+        f'--target "{target}"' if target else "",
         '--minify' if minify else "",
         '--sourcemap' if sourcemap else "",
-        f'--bundler-tool "{bundler_tool}"' if bundler_tool else "",
-        esbuild_arg,
-        deno_arg,
+        bun_arg,
         flags_str,
     ]
     cmd = _join_cmd("$TOOLS_TOOL bundle", bundle_args)
@@ -627,18 +691,24 @@ def ts_test(
         deps: list = None,
         data: list = None,
         module_name: str = "",
-        runner: str = "deno",
+        runner: str = "vitest",
         flags: list = None,
         visibility: list = None,
         labels: list = None):
-    """Runs hermetic unit or simulated DOM tests using Deno test runner or Vitest."""
+    """Runs hermetic unit or simulated DOM tests using Vitest on Bun."""
+    if runner != "vitest":
+        fail(f'ts_test({name}): unsupported runner "{runner}"; only "vitest" is supported')
     deps = deps or []
     flags = flags or []
     data = (data or []) + srcs + deps
 
-    tools = {"TOOL": [_ts_tool()]}
-    deno_arg = _deno_tool_arg(tools)
-    vitest_arg = _vitest_tool_arg(tools) if runner == "vitest" else ""
+    compile_tools = {"TOOL": [_ts_tool()]}
+    tsc_arg = _tsc_tool_arg(compile_tools)
+    vitest_compile_arg = _vitest_tool_arg(compile_tools)
+
+    test_tools = {"TOOL": [_ts_tool()]}
+    bun_arg = _bun_tool_arg(test_tools)
+    vitest_test_arg = _vitest_tool_arg(test_tools)
 
     flags_joined = " ".join(flags) if flags else ""
     flags_str = f"--flags '{flags_joined}'" if flags else ""
@@ -649,8 +719,8 @@ def ts_test(
         '--srcs "${SRCS:-}"',
         '--deps "${DEPS:-}"',
         f'--module-name "{resolved_module}"' if resolved_module else "",
-        deno_arg,
-        vitest_arg,
+        tsc_arg,
+        vitest_compile_arg,
         flags_str,
     ]
     compile_cmd = _join_cmd("$TOOLS_TOOL compile", compile_args)
@@ -667,8 +737,8 @@ def ts_test(
         '--coverage-file "${COVERAGE_FILE:-test.coverage}"',
         '--coverage="${COVERAGE:-false}"',
         f'--lcov-file "{name}.lcov"',
-        deno_arg,
-        vitest_arg,
+        bun_arg,
+        vitest_test_arg,
         '--',
         '"$@"',
     ]
@@ -684,8 +754,8 @@ def ts_test(
         test_cmd = test_cmd,
         test_outputs = [f"{name}.lcov"],
         needs_transitive_deps = True,
-        tools = tools,
-        test_tools = tools,
+        tools = compile_tools,
+        test_tools = test_tools,
         test = True,
         binary = True,
         visibility = visibility,
@@ -710,21 +780,7 @@ def ts_browser_test(
         flags: list = None,
         visibility: list = None,
         labels: list = None):
-    """Runs hermetic in-browser tests with headless browser binaries.
-
-    `snapshots` are golden JSON files for `expectComputedStyles(name, selector, props)`; the file
-    `<name>.json` is the golden of the snapshot `<name>`. Every recording is written to the
-    `<target>.snapshots` test output, so accepting a change means copying that file over the golden.
-    `viewport` ("WIDTHxHEIGHT") fixes the window size so media queries resolve the same everywhere.
-
-    `screenshots` are golden PNG files for `await expectScreenshot(name, {selector?, fullPage?})`;
-    the file `<name>.png` is the golden of the screenshot `<name>`. Passing the argument (even as
-    `[]`, to record the first goldens) turns screenshots on and makes the browser render
-    deterministically. A pixel matches when no channel differs by more than
-    `pixel_channel_tolerance` (0-255); the screenshot matches when at most `max_diff_ratio` (a
-    string such as "0.001", the share of pixels) differ. Captures and `<name>.diff.png` images of
-    failures land in the `<target>.snapshots` test output.
-    """
+    """Runs hermetic in-browser tests with headless browser binaries."""
     deps = deps or []
     flags = flags or []
     snapshots = snapshots or []
@@ -732,10 +788,12 @@ def ts_browser_test(
     screenshots = screenshots or []
     data = (data or []) + srcs + deps + snapshots + screenshots
 
-    tools = {"TOOL": [_ts_tool()]}
-    deno_arg = _deno_tool_arg(tools)
-    browser_arg = _browser_tool_arg(tools, browser_binary)
-    esbuild_arg = _esbuild_tool_arg(tools)
+    compile_tools = {"TOOL": [_ts_tool()]}
+    tsc_arg = _tsc_tool_arg(compile_tools)
+
+    test_tools = {"TOOL": [_ts_tool()]}
+    bun_arg = _bun_tool_arg(test_tools)
+    browser_arg = _browser_tool_arg(test_tools, browser_binary)
 
     flags_joined = " ".join(flags) if flags else ""
     flags_str = f"--flags '{flags_joined}'" if flags else ""
@@ -746,7 +804,7 @@ def ts_browser_test(
         '--srcs "${SRCS:-}"',
         '--deps "${DEPS:-}"',
         f'--module-name "{resolved_module}"' if resolved_module else "",
-        deno_arg,
+        tsc_arg,
         flags_str,
     ]
     compile_cmd = _join_cmd("$TOOLS_TOOL compile", compile_args)
@@ -762,7 +820,6 @@ def ts_browser_test(
         f'--runner "{runner}"',
         f'--browser "{browser}"',
         browser_arg,
-        esbuild_arg,
         f'--srcs "{srcs_list}"',
         f'--viewport "{viewport}"' if viewport else "",
         f'--snapshots "{snapshots_list}"' if snapshots else "",
@@ -776,7 +833,7 @@ def ts_browser_test(
         '--results-file "test.results"',
         '--coverage-file "${COVERAGE_FILE:-test.coverage}"',
         '--coverage="${COVERAGE:-false}"',
-        deno_arg,
+        bun_arg,
         '--',
         '"$@"',
     ]
@@ -792,8 +849,8 @@ def ts_browser_test(
         test_cmd = test_cmd,
         test_outputs = [f"{name}.snapshots"],
         needs_transitive_deps = True,
-        tools = tools,
-        test_tools = tools,
+        tools = compile_tools,
+        test_tools = test_tools,
         test = True,
         binary = True,
         visibility = visibility,

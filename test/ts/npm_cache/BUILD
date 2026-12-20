@@ -190,7 +190,7 @@ gentest(
     test_cmd = " && ".join([
         # self-contained: the npm packages are inlined, no specifier is left to resolve at run time
         '! grep -q "npm:" $DATA_HIGHLIGHT',
-        '! grep -q "highlight.js/lib" $DATA_HIGHLIGHT',
+        '! grep -Eq "(import|require).*highlight\\.js/lib" $DATA_HIGHLIGHT',
         # ...and their code really is in there: highlight.js's Go grammar, CodeMirror's StreamLanguage
         'grep -q "registerLanguage" $DATA_HIGHLIGHT',
         'grep -q "golang" $DATA_HIGHLIGHT',

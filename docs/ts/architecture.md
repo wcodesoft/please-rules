@@ -1,31 +1,41 @@
 # TypeScript Rules Architecture
 
 This document describes the architectural design of `please-rules`'s TypeScript
-toolchain, compiler orchestration, and testing pipeline.
+toolchain, type-checking, bundling, and testing pipeline.
 
 ---
 
 ## 1. Hermetic Toolchain (`ts_toolchain`)
 
-The `ts_toolchain` rule downloads standalone Deno release archives and packages
-a self-contained compiler and runtime:
+The `ts_toolchain` rule downloads SHA-256-pinned Bun, native TypeScript (`tsc`),
+and Bun/Node type packages and extracts them inside the build sandbox:
 
 ```txt
 plz-out/bin/tools/ts_toolchain/toolchain/
-└── bin/
-    └── deno       # Hermetic standalone Deno executable (v2.2.3)
+├── bin/
+│   └── bun                 # Hermetic standalone Bun executable (v1.5.0)
+├── tsc/
+│   └── lib/
+│       ├── tsc             # Native TypeScript compiler (v7.1.2)
+│       └── lib.*.d.ts      # Standard TypeScript lib declarations
+└── types/
+    └── node_modules/       # Pinned @types/bun, bun-types, @types/node, undici-types
 ```
 
 ### Hermeticity Mechanism
 
-Compilations and tests explicitly set `DENO_DIR="$TMP_DIR/.deno_cache"` and run
-with `--no-remote`. Deno never connects to the internet or modifies host caches
-during build execution.
+Every build and test action runs offline:
 
-When the Vitest cache of `vitest_toolchain` is used, that directory is a private
-one that links the cache's `npm/` tree and holds its own copy of Deno's SQLite
-databases, because Deno writes to its `DENO_DIR` on every run and targets run in
-parallel (see `npmcache.Private`).
+- `tsc` runs against a sandbox-local `.tsconfig.please.json` with explicit
+  `files` and `paths`.
+- `bun build`, `bun build --compile`, and Vitest run with `--no-install`, so any
+  undeclared package fails the action offline instead of reaching the network.
+- Third-party packages staged from `ts_npm_module` and `ts_module` targets are
+  hardlinked into a sandbox-local pnpm-style `node_modules/.please/` store, with
+  only direct `deps` symlinked at top-level `node_modules/`. Transitive packages
+  remain isolated inside their parent's store directory.
+- `vitest_toolchain` is a read-only `node_modules` directory symlinked into test
+  sandboxes, with no shared mutable cache state.
 
 ---
 
@@ -34,45 +44,28 @@ parallel (see `npmcache.Private`).
 Written in Go and compiled with Please's hermetic Go toolchain, `please_ts`
 orchestrates build actions:
 
+- **`bunenv`**:
+  - Synthesizes the target import map and writes an ephemeral
+    `.tsconfig.please.json` (`strict: true`, `noImplicitAny: false` by default
+    so untyped third-party npm packages work without `@types/*`).
+  - Materializes the isolated `node_modules/.please/` store from staged
+    `ts_npm_module` and `ts_module` outputs.
 - **`compile`**:
-  - Validates source files and dependency outputs.
-  - Generates a sandbox-local ephemeral `import_map.json` strictly containing
-    declared `deps`.
-  - Invokes `deno check --no-remote --import-map .import_map.json`.
-  - Emits library output and `ts_metadata.json` for upstream consumers.
+  - Runs `tsc -p .tsconfig.please.json --noEmit`.
+  - Emits library output, `ts_metadata.json`, and embedded transitive
+    dependencies.
 - **`binary`**:
-  - Invokes
-    `deno compile --no-remote --import-map .import_map.json -o <out> <flags...> <main>`.
-  - Produces a single, self-contained native executable embedding the Deno
-    runtime and bundled code.
+  - Runs `bun --tsconfig-override=... --no-install build --compile [--trim]`.
+  - Produces a single offline native executable (`--trim` enabled by default).
 - **`bundle`**:
-  - Assembles sources and dependencies into a single distribution asset (`.js`),
-    supporting `esm` and `iife` formats, minification, and source maps.
+  - Runs `bun --tsconfig-override=... --no-install build` for both first-party
+    and third-party npm sources, supporting `esm`, `iife`, and `cjs` formats,
+    minification, and source maps.
 - **`testrunner`**:
-  - Runs tests strictly offline using Deno's native runner or Vitest.
-  - Emits standard JUnit XML (`test.results`) seamlessly integrated with Please.
-  - Emits lcov coverage data when `--coverage` is enabled.
+  - Runs unit tests with Vitest on Bun (`runner = "vitest"`) or browser tests in
+    headless Chromium via CDP.
+  - Emits JUnit XML (`test.results`) and, when coverage is enabled, Cobertura
+    XML plus raw LCOV (`FN`/`FNDA` and `BRDA`) via `@vitest/coverage-v8`.
 - **`unpack`**:
-  - Unpacks third-party npm package tarballs and inspects `package.json` to
-    generate `ts_module.json` metadata.
-
----
-
-## 3. Ephemeral Import Maps & Boundary Enforcement
-
-Every compilation and test target receives an ephemeral `import_map.json`
-synthesized solely from its declared `deps`:
-
-```json
-{
-  "imports": {
-    "@domain/calculator": "./test/ts/lib/calculator/calculator.ts",
-    "@domain/calculator/": "./test/ts/lib/calculator/",
-    "clsx": "./test/ts/npm/clsx/dist/clsx.mjs"
-  }
-}
-```
-
-If a source file attempts to import any undeclared module, compilation fails
-immediately because Deno runs with `--no-remote` and the module specifier is
-absent from the target's import map.
+  - Unpacks third-party npm package tarballs for `ts_module` and
+    `ts_npm_module`.

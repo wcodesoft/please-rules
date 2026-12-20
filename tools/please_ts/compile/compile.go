@@ -10,13 +10,13 @@ import (
 	"sort"
 	"strings"
 
+	"tools/please_ts/bunenv"
 	"tools/please_ts/importmap"
-	"tools/please_ts/npmcache"
 )
 
 // Options holds configuration for TypeScript library compilation.
 type Options struct {
-	Deno       string
+	Tsc        string
 	Out        string
 	Srcs       []string
 	Deps       []string
@@ -29,92 +29,55 @@ type Options struct {
 	EmbedDeps bool
 }
 
-// Run executes the type-checking and packages the library output.
+// Run executes tsc type-checking and packages the library output.
 func Run(opts Options) error {
 	if len(opts.Srcs) == 0 {
 		return fmt.Errorf("no source files provided for compilation")
 	}
 
-	denoBin := opts.Deno
-	if denoBin == "" {
-		denoBin = "deno"
+	tscBin := opts.Tsc
+	if tscBin == "" {
+		tscBin = "tsc"
 	}
 
-	tmpDir, err := os.MkdirTemp("", "please_ts_compile_*")
+	extraNM := ""
+	if opts.VitestDir != "" {
+		cand := filepath.Join(opts.VitestDir, "node_modules")
+		if info, err := os.Stat(cand); err == nil && info.IsDir() {
+			extraNM = cand
+		}
+	}
+
+	// 1. Materialize isolated node_modules + ephemeral tsconfig.json
+	env, err := bunenv.Prepare(bunenv.Options{
+		WorkDir:       ".",
+		TypesDir:      bunenv.ToolchainTypesDir(tscBin),
+		ExtraNodeMods: extraNM,
+		ModuleName:    opts.ModuleName,
+		Srcs:          opts.Srcs,
+		Deps:          opts.Deps,
+		Files:         opts.Srcs,
+	})
 	if err != nil {
-		return fmt.Errorf("failed to create temp dir: %w", err)
+		return fmt.Errorf("failed preparing TypeScript environment: %w", err)
 	}
-	defer os.RemoveAll(tmpDir)
+	im := env.ImportMap
 
-	denoCacheDir := filepath.Join(tmpDir, ".deno_cache")
-	// npm packages provided by ts_npm_module targets are merged into the per-run Deno cache and
-	// resolved from there, offline.
-	usesNpmSlices := len(npmcache.Discover(".")) > 0
-	switch {
-	case opts.VitestDir != "" && !usesNpmSlices:
-		// The shared Vitest cache is read, and Deno writes to a private directory: it writes to
-		// its DENO_DIR even with everything cached, and targets run in parallel.
-		if err := npmcache.Private(opts.VitestDir, denoCacheDir); err != nil {
-			return fmt.Errorf("failed preparing the Vitest cache: %w", err)
-		}
-	default:
-		if err := os.MkdirAll(denoCacheDir, 0755); err != nil {
-			return fmt.Errorf("failed to create DENO_DIR: %w", err)
-		}
-		if opts.VitestDir != "" {
-			// A per-run copy of the Vitest cache, so the slices do not end up in the shared one.
-			if err := npmcache.Merge([]string{opts.VitestDir}, denoCacheDir); err != nil {
-				return fmt.Errorf("failed copying the Vitest cache: %w", err)
-			}
-		}
-		if _, err := npmcache.Prepare(".", denoCacheDir); err != nil {
-			return fmt.Errorf("failed preparing the npm cache: %w", err)
-		}
-	}
-
-	// 1. Synthesize target-local import map
-	importMapPath := ".import_map.json"
-	im, err := importmap.Synthesize(opts.ModuleName, opts.Srcs, opts.Deps, ".")
-	if err != nil {
-		return fmt.Errorf("failed synthesizing import map: %w", err)
-	}
-	if opts.VitestDir != "" && im.Imports["vitest"] == "" {
-		spec, err := vitestSpecifier(opts.VitestDir)
-		if err != nil {
-			return err
-		}
-		im.Imports["vitest"] = spec
-	}
-	if err := im.WriteToFile(importMapPath); err != nil {
-		return fmt.Errorf("failed writing import map: %w", err)
-	}
-	defer os.Remove(importMapPath)
-
-	// 2. Run `deno check` with --no-remote and target import map
-	args := []string{
-		"check",
-		"--no-remote",
-		"--import-map", importMapPath,
-	}
-	// npm packages come from the merged cache only: a ts_npm_module missing from the
-	// target's deps must fail here, not be downloaded. (The shared Vitest cache alone is a
-	// different mechanism and keeps its own behaviour.)
-	if usesNpmSlices || (opts.VitestDir == "" && im.HasNpmSpecifiers()) {
-		args = append(args, "--cached-only")
-	}
+	// 2. Run `tsc -p .tsconfig.please.json --noEmit`
+	args := []string{"-p", env.TsConfigPath, "--noEmit"}
 	args = append(args, opts.Flags...)
-	args = append(args, opts.Srcs...)
 
-	cmd := exec.Command(denoBin, args...)
-	cmd.Env = append(os.Environ(), "DENO_DIR="+denoCacheDir)
+	cmd := exec.Command(tscBin, args...)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("deno check failed: %w", err)
+	checkErr := cmd.Run()
+	env.Cleanup()
+	if checkErr != nil {
+		return fmt.Errorf("tsc failed: %w", checkErr)
 	}
 
-	// 3. Emit output
+	// 3. Emit output (after env.Cleanup so temporary node_modules is never embedded)
 	if opts.Out != "" {
 		if err := emitOutput(opts, im); err != nil {
 			return fmt.Errorf("failed creating output: %w", err)
@@ -122,20 +85,6 @@ func Run(opts Options) error {
 	}
 
 	return nil
-}
-
-// vitestSpecifier is the npm: specifier of the vitest in the Vitest cache at dir: pinned to the
-// cached version, because an unversioned one resolves to the registry's latest release, which
-// Deno would then download into that (read-only) cache.
-func vitestSpecifier(dir string) (string, error) {
-	version, err := npmcache.CachedVersion(dir, "vitest")
-	if err != nil {
-		return "", err
-	}
-	if version == "" {
-		return "npm:vitest", nil
-	}
-	return "npm:vitest@" + version, nil
 }
 
 func emitOutput(opts Options, im *importmap.ImportMap) error {
@@ -178,11 +127,16 @@ func emitOutput(opts Options, im *importmap.ImportMap) error {
 	if im != nil {
 		imports = im.Imports
 	}
+	sourcePath := ""
+	if len(opts.Srcs) > 0 {
+		sourcePath = filepath.ToSlash(filepath.Dir(opts.Srcs[0]))
+	}
 	meta := importmap.ModuleMetadata{
-		Name:    opts.ModuleName,
-		Entry:   entryFile,
-		Imports: imports,
-		Files:   files,
+		Name:       opts.ModuleName,
+		Entry:      entryFile,
+		Imports:    imports,
+		Files:      files,
+		SourcePath: sourcePath,
 	}
 
 	metaData, err := json.MarshalIndent(meta, "", "  ")
@@ -225,10 +179,10 @@ func embedDependencies(root, outDir string) error {
 		if absErr != nil {
 			return nil
 		}
-		if d.IsDir() && abs == absOut {
+		if d.IsDir() && (abs == absOut || d.Name() == "node_modules") {
 			return filepath.SkipDir
 		}
-		if !d.IsDir() && (d.Name() == "ts_metadata.json" || d.Name() == "ts_module.json") {
+		if !d.IsDir() && (d.Name() == "ts_metadata.json" || d.Name() == "ts_module.json" || d.Name() == "ts_npm.json") {
 			moduleDirs = append(moduleDirs, filepath.Dir(path))
 		}
 		return nil
