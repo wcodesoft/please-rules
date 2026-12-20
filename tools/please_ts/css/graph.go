@@ -42,7 +42,7 @@ type BundleOptions struct {
 	// AllowUndefinedVars lists custom properties (or prefixes such as "--chart-*") that are used
 	// with var() but set outside the stylesheets, for example from JavaScript.
 	AllowUndefinedVars []string
-	EsbuildBinary      string
+	BunBinary          string
 	Flags              []string
 }
 
@@ -98,27 +98,14 @@ func Compile(opts CompileOptions) error {
 
 // Bundle collects all transitive css_library files and direct srcs in topological order,
 // checks for cross-file selector/@keyframes/:root variable collisions and for custom properties that
-// are used with var() but defined nowhere, and bundles/minifies via esbuild.
+// are used with var() but defined nowhere, and bundles/minifies via `bun build`.
 func Bundle(opts BundleOptions) error {
 	if opts.Out == "" {
 		return fmt.Errorf("output path must be specified for css_bundle")
 	}
 
-	graphFiles, err := DiscoverGraphFiles(opts.Deps, opts.Srcs, ".")
+	graphFiles, err := resolveAndCheckCSSGraph(opts)
 	if err != nil {
-		return err
-	}
-	if len(graphFiles) == 0 {
-		return fmt.Errorf("no CSS files found in srcs or deps for css_bundle %s", opts.Out)
-	}
-
-	if !opts.AllowOverride {
-		if err := CheckFiles(graphFiles); err != nil {
-			return err
-		}
-	}
-
-	if err := CheckVariables(graphFiles, opts.AllowUndefinedVars); err != nil {
 		return err
 	}
 
@@ -132,26 +119,52 @@ func Bundle(opts BundleOptions) error {
 	}
 	defer cleanup()
 
-	args := []string{entryFile, "--outfile=" + opts.Out, "--bundle"}
+	return runBunCSSBundle(opts, entryFile)
+}
+
+func resolveAndCheckCSSGraph(opts BundleOptions) ([]string, error) {
+	graphFiles, err := DiscoverGraphFiles(opts.Deps, opts.Srcs, ".")
+	if err != nil {
+		return nil, err
+	}
+	if len(graphFiles) == 0 {
+		return nil, fmt.Errorf("no CSS files found in srcs or deps for css_bundle %s", opts.Out)
+	}
+	if !opts.AllowOverride {
+		if err := CheckFiles(graphFiles); err != nil {
+			return nil, err
+		}
+	}
+	if err := CheckVariables(graphFiles, opts.AllowUndefinedVars); err != nil {
+		return nil, err
+	}
+	return graphFiles, nil
+}
+
+func runBunCSSBundle(opts BundleOptions, entryFile string) error {
+	args := buildBunCSSArgs(opts, entryFile)
+	bunBin := opts.BunBinary
+	if bunBin == "" {
+		bunBin = "bun"
+	}
+	cmd := exec.Command(bunBin, args...)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("bun CSS bundle failed: %w", err)
+	}
+	return nil
+}
+
+func buildBunCSSArgs(opts BundleOptions, entryFile string) []string {
+	args := []string{"--no-install", "build", entryFile, "--outfile=" + opts.Out}
 	if opts.Minify {
 		args = append(args, "--minify")
 	}
 	if opts.Sourcemap {
-		args = append(args, "--sourcemap")
+		args = append(args, "--sourcemap=linked")
 	}
-	args = append(args, opts.Flags...)
-
-	esbuildBin := opts.EsbuildBinary
-	if esbuildBin == "" {
-		esbuildBin = "esbuild"
-	}
-	cmd := exec.Command(esbuildBin, args...)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("esbuild CSS bundle failed: %w", err)
-	}
-	return nil
+	return append(args, opts.Flags...)
 }
 
 func writeBundleEntryFile(graphFiles []string) (string, func(), error) {

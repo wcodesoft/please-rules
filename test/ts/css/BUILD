@@ -32,9 +32,9 @@ gentest(
     },
     no_test_output = True,
     test_cmd = " && ".join([
-        # Minified: no comments, hex shortened (#000000 -> #000), margin shorthand collapsed (margin:4px 8px)
+        # Minified: no comments, hex shortened (#ffffff -> #fff, #000000 -> #000), margin shorthand collapsed (margin:4px 8px)
         '! grep -q "Design tokens" $DATA_CSS',
-        'grep -q -- "--color-brand: #ffffff" $DATA_CSS',
+        'grep -q -- "--color-brand:#fff" $DATA_CSS',
         'grep -q "margin:4px 8px" $DATA_CSS',
         'grep -q "background-color:#000" $DATA_CSS',
         'grep -q ".dashboard{display:flex" $DATA_CSS',
@@ -55,7 +55,7 @@ gentest(
         'grep -q "undefined.css:2" vars.err',
         '! grep -q -- "--soft-missing" vars.err',
         '! grep -q -- "--color-brand" vars.err',
-        # Naming the property in --allow-undefined-vars lifts the check (esbuild is not on PATH here,
+        # Naming the property in --allow-undefined-vars lifts the check (bun is not on PATH here,
         # so the command may still fail afterwards, but not on this check).
         '$DATA_PLEASE_TS css bundle --out vars_ok.css --srcs "$DATA_UNDEFINED" --deps "$DATA_BUTTON" --allow-undefined-vars "--brand-*" 2>vars_ok.err || true',
         '! grep -q "undefined-variable check failed" vars_ok.err',

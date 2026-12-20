@@ -217,8 +217,7 @@ css_library(
 Collects all `.css` files from `srcs` and transitive `css_library` `deps` in
 topological order, verifies that no two distinct files collide on selectors,
 `@keyframes`, or `:root` custom properties, verifies that every custom property
-used with `var()` is defined, and bundles + minifies them using the pinned
-`esbuild` binary.
+used with `var()` is defined, and bundles + minifies them using `bun build`.
 
 ```starlark
 css_bundle(
@@ -244,7 +243,7 @@ css_bundle(
 | `sourcemap`            | `bool` | `False`    | Whether to generate a `.css.map` sourcemap.                                                                              |
 | `allow_overrides`      | `bool` | `False`    | When `True`, allows duplicate selectors or `:root` variables across source files.                                        |
 | `allow_undefined_vars` | `list` | `[]`       | Custom properties used with `var()` that are set outside the stylesheets: exact names (`--x`) or prefixes (`--chart-*`). |
-| `flags`                | `list` | `[]`       | Additional flags passed to `esbuild`.                                                                                    |
+| `flags`                | `list` | `[]`       | Additional flags passed to `bun build` (e.g. `["--css-target=esnext"]`).                                                 |
 
 ---
 
@@ -321,30 +320,6 @@ vitest_toolchain(
 | :-------- | :---- | :------------ | :---------------------------------------------- |
 | `name`    | `str` | `"toolchain"` | Target name.                                    |
 | `version` | `str` | `"5.0.1"`     | Vitest and `@vitest/coverage-v8` exact version. |
-
----
-
-## `esbuild_toolchain`
-
-Provides the pinned `esbuild` binary used by `css_bundle` for deterministic CSS
-minification. The `EsbuildTool` config key points at it
-(`//tools/esbuild_toolchain:toolchain|esbuild` by default).
-
-```starlark
-esbuild_toolchain(
-    name = "toolchain",
-)
-```
-
-### Arguments
-
-| Argument          | Type  | Default       | Description                                                        |
-| :---------------- | :---- | :------------ | :----------------------------------------------------------------- |
-| `name`            | `str` | `"toolchain"` | Target name.                                                       |
-| `version`         | `str` | `"0.25.5"`    | esbuild version used by `css_bundle`.                              |
-| `esbuild_url`     | `str` | `""`          | Override the download URL (the `@esbuild/<platform>` npm tarball). |
-| `esbuild_hash`    | `str` | `""`          | sha256 of that download.                                           |
-| `target_platform` | `str` | `""`          | Platform (defaults to the host).                                   |
 
 ---
 

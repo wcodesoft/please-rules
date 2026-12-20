@@ -136,8 +136,8 @@ func handleCSS(args []string) error {
 		sourcemap := cmd.Bool("sourcemap", false, "Generate CSS source map")
 		allowOverrides := cmd.Bool("allow-overrides", false, "Allow duplicate selectors or variables across CSS files")
 		allowUndefinedVars := cmd.String("allow-undefined-vars", "", "Comma-separated custom properties (or prefixes ending in *) that are used with var() but set outside the stylesheets")
-		esbuildBinary := cmd.String("esbuild-binary", "", "Pinned esbuild executable")
-		flags := cmd.String("flags", "", "Additional esbuild flags")
+		bunBinary := cmd.String("bun", "", "Path to bun executable")
+		flags := cmd.String("flags", "", "Additional bun build flags")
 		if err := cmd.Parse(args[1:]); err != nil {
 			return err
 		}
@@ -156,7 +156,7 @@ func handleCSS(args []string) error {
 			Sourcemap:          *sourcemap,
 			AllowOverride:      *allowOverrides,
 			AllowUndefinedVars: compile.ExpandCommaSeparated([]string{*allowUndefinedVars}),
-			EsbuildBinary:      *esbuildBinary,
+			BunBinary:          *bunBinary,
 			Flags:              extraFlags,
 		})
 	default:

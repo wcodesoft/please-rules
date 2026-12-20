@@ -21,7 +21,6 @@ type RunOptions struct {
 	Browser       string
 	BrowserBinary string
 	VitestDir     string
-	EsbuildBinary string   // pinned esbuild, to bundle npm packages for browser tests
 	Viewport      string   // browser tests: "WIDTHxHEIGHT" emulated viewport, empty for the browser default
 	Snapshots     []string // browser tests: golden JSON files for expectComputedStyles
 	SnapshotsOut  string   // browser tests: directory receiving every recorded snapshot and screenshot

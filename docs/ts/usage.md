@@ -204,9 +204,10 @@ css_bundle(
    files in the dependency graph define the same selector (in the same `@media`
    / `@supports` scope), the same `@keyframes` name, or the same `:root` custom
    property (`--*`), the build fails with the exact file paths and line numbers.
-4. **Deterministic Minification**: The pinned `esbuild` binary strips comments
-   and whitespace, collapses shorthand properties (`margin`, `padding`, colors),
-   and merges duplicate rules inside a file.
+4. **Deterministic Minification**: `bun build` strips comments and whitespace,
+   shortens colors (including inside custom property values), collapses
+   shorthand properties (`margin`, `padding`), and merges duplicate rules inside
+   a file.
 
 ---
 
