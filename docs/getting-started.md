@@ -20,7 +20,7 @@ plugin_repo(
     name = "rust",
     owner = "wcodesoft",
     plugin = "please-rules",
-    revision = "rust-v0.5.0",  # or revision = "rust"
+    revision = "rust-v0.6.1",  # or revision = "rust"
 )
 
 # Kotlin plugin
@@ -28,7 +28,7 @@ plugin_repo(
     name = "kotlin",
     owner = "wcodesoft",
     plugin = "please-rules",
-    revision = "kotlin-v0.2.0",  # or revision = "kotlin"
+    revision = "kotlin-v0.5.0",  # or revision = "kotlin"
 )
 
 # Swift plugin
@@ -36,7 +36,7 @@ plugin_repo(
     name = "swift",
     owner = "wcodesoft",
     plugin = "please-rules",
-    revision = "swift-v0.1.1",  # or revision = "swift"
+    revision = "swift-v0.3.2",  # or revision = "swift"
 )
 
 # TypeScript plugin
