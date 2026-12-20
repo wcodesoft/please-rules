@@ -37,6 +37,7 @@ jobs:
   validate:
     name: Pre-Release Testing & Smoke Verification
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
       language: ${{ steps.meta.outputs.language }}
@@ -163,6 +164,17 @@ jobs:
           fi
           go test -v ./${TOOL}/...
 
+      - name: Cache Please & Toolchains
+        if: steps.meta.outputs.skip != 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.please
+            ~/.cache/please
+          key: please-${{ steps.meta.outputs.language }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.plzconfig', 'pleasew', 'plugins/BUILD', 'third_party/**', 'build_defs/**', 'tools/*_toolchain/**') }}
+          restore-keys: |
+            please-${{ steps.meta.outputs.language }}-${{ runner.os }}-${{ runner.arch }}-
+
       - name: Pre-build test suite (Please tests)
         if: steps.meta.outputs.skip != 'true'
         run: |
@@ -215,6 +227,7 @@ jobs:
     needs: validate
     if: needs.validate.outputs.skip != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: true
       matrix:
@@ -262,6 +275,7 @@ jobs:
     needs: [validate, build]
     if: needs.validate.outputs.skip != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
