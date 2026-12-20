@@ -10,7 +10,7 @@ func TestPrintUsage(t *testing.T) {
 	var buf bytes.Buffer
 	printUsage(&buf)
 	output := buf.String()
-	for _, want := range []string{"please_ts", "compile", "bundle", "binary", "testrunner", "unpack"} {
+	for _, want := range []string{"please_ts", "compile", "bundle", "binary", "dev", "testrunner", "unpack"} {
 		if !strings.Contains(output, want) {
 			t.Errorf("expected %q in usage:\n%s", want, output)
 		}
