@@ -32,7 +32,7 @@ plugin_repo(
     name = "ts",
     owner = "wcodesoft",
     plugin = "please-rules",
-    revision = "ts-v1.0.0",
+    revision = "ts-v1.1.0",
 )
 ```
 
