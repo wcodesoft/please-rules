@@ -1,3 +1,4 @@
+import { test } from "vitest";
 // Direct imports without barrel index.ts (subpath mapping)
 import { createBadge } from "@repo/dashboard/components/Badge";
 import { formatMetricCard } from "@repo/dashboard/components/MetricCard";
@@ -11,7 +12,7 @@ import { formatMetricCard as formatMetricCardWithExt } from "@repo/dashboard/com
 import { createBadge as autoBadge } from "test/ts/lib/components/auto_named/Badge";
 import { formatMetricCard as autoMetric } from "test/ts/lib/components/auto_named/MetricCard";
 
-Deno.test("direct component imports work without barrel files", () => {
+test("direct component imports work without barrel files", () => {
   const badge = createBadge({ text: "Active", variant: "success" });
   if (badge !== "[Badge:success] Active") {
     throw new Error(`unexpected badge: ${badge}`);
@@ -28,7 +29,7 @@ Deno.test("direct component imports work without barrel files", () => {
   }
 });
 
-Deno.test("direct component imports with .ts extension work", () => {
+test("direct component imports with .ts extension work", () => {
   const badge = createBadgeWithExt({ text: "Pending" });
   if (badge !== "[Badge:default] Pending") {
     throw new Error(`unexpected badge with ext: ${badge}`);
@@ -40,7 +41,7 @@ Deno.test("direct component imports with .ts extension work", () => {
   }
 });
 
-Deno.test("auto-derived module_name imports work", () => {
+test("auto-derived module_name imports work", () => {
   const badge = autoBadge({ text: "Auto" });
   if (badge !== "[Badge:default] Auto") {
     throw new Error(`unexpected auto badge: ${badge}`);

@@ -7,12 +7,14 @@ Comprehensive reference for all TypeScript build definitions provided by
 
 ## `ts_toolchain`
 
-Assembles a 100% hermetic Deno compiler and runtime sysroot.
+Assembles a hermetic Bun runtime, native TypeScript (`tsc`), and Bun/Node types
+sysroot.
 
 ```starlark
 ts_toolchain(
     name = "toolchain",
-    version = "2.2.3",
+    version = "1.5.0",
+    tsc_version = "7.1.2",
     visibility = ["PUBLIC"],
 )
 ```
@@ -22,9 +24,12 @@ ts_toolchain(
 | Argument          | Type  | Default       | Description                                              |
 | :---------------- | :---- | :------------ | :------------------------------------------------------- |
 | `name`            | `str` | `"toolchain"` | Name of the toolchain target.                            |
-| `version`         | `str` | `"2.2.3"`     | Deno release version.                                    |
-| `deno_url`        | `str` | `""`          | Optional custom download URL for the Deno archive.       |
-| `deno_hash`       | `str` | `""`          | Optional SHA-256 hash for the archive.                   |
+| `version`         | `str` | `"1.5.0"`     | Bun release version.                                     |
+| `tsc_version`     | `str` | `"7.1.2"`     | Native TypeScript (`tsc`) release version.               |
+| `bun_url`         | `str` | `""`          | Optional custom download URL for the Bun zip archive.    |
+| `bun_hash`        | `str` | `""`          | Optional SHA-256 hash for the Bun archive.               |
+| `tsc_url`         | `str` | `""`          | Optional custom download URL for the `tsc` tarball.      |
+| `tsc_hash`        | `str` | `""`          | Optional SHA-256 hash for the `tsc` tarball.             |
 | `target_platform` | `str` | `""`          | Optional target platform override (`linux_amd64`, etc.). |
 
 ---
@@ -93,7 +98,7 @@ ts_library(
 | `srcs`        | `list` | (required) | List of `.ts`, `.tsx`, `.js`, or `.mjs` source files.                                                                                       |
 | `deps`        | `list` | `[]`       | Dependent libraries or `ts_module` targets.                                                                                                 |
 | `module_name` | `str`  | `""`       | Optional module alias for bare specifiers. If omitted, automatically derived from `[plugin "ts"] ModulePrefix` and the Please package path. |
-| `flags`       | `list` | `[]`       | Additional flags passed to `deno check`.                                                                                                    |
+| `flags`       | `list` | `[]`       | Additional flags passed to `tsc` (e.g. `["--noImplicitAny"]`).                                                                              |
 | `test_only`   | `bool` | `False`    | If `True`, the library can only be depended on by tests or other `test_only` libraries, and its files are excluded from coverage reports.   |
 
 #### Transitive dependencies
@@ -127,8 +132,8 @@ specifiers are supported.
 
 ## `ts_binary`
 
-Compiles a TypeScript program into a standalone native executable via
-`deno compile`.
+Compiles a TypeScript program into a standalone native executable offline via
+`bun build --compile`.
 
 ```starlark
 ts_binary(
@@ -140,19 +145,21 @@ ts_binary(
 
 ### Arguments
 
-| Argument | Type   | Default    | Description                                              |
-| :------- | :----- | :--------- | :------------------------------------------------------- |
-| `name`   | `str`  | (required) | Target name.                                             |
-| `main`   | `str`  | (required) | Entrypoint source file.                                  |
-| `srcs`   | `list` | `[]`       | Additional source files.                                 |
-| `deps`   | `list` | `[]`       | Dependent libraries.                                     |
-| `flags`  | `list` | `[]`       | Flags passed to `deno compile` (e.g. `["--allow-net"]`). |
+| Argument | Type   | Default    | Description                                                                                             |
+| :------- | :----- | :--------- | :------------------------------------------------------------------------------------------------------ |
+| `name`   | `str`  | (required) | Target name.                                                                                            |
+| `main`   | `str`  | (required) | Entrypoint source file.                                                                                 |
+| `srcs`   | `list` | `[]`       | Additional source files.                                                                                |
+| `deps`   | `list` | `[]`       | Dependent libraries.                                                                                    |
+| `trim`   | `bool` | `True`     | Passes `--trim` to strip unused Bun and Node runtime APIs (set `False` if loaded through dynamic code). |
+| `flags`  | `list` | `[]`       | Additional flags passed to `bun build --compile`.                                                       |
 
 ---
 
 ## `ts_bundle`
 
-Bundles TypeScript / JavaScript sources into a single distribution asset.
+Bundles TypeScript / JavaScript sources and npm dependencies into a single
+distribution asset via `bun build`.
 
 ```starlark
 ts_bundle(
@@ -166,20 +173,16 @@ ts_bundle(
 
 ### Arguments
 
-| Argument       | Type   | Default    | Description                                          |
-| :------------- | :----- | :--------- | :--------------------------------------------------- |
-| `name`         | `str`  | (required) | Target name.                                         |
-| `main`         | `str`  | (required) | Entrypoint source file.                              |
-| `out`          | `str`  | `""`       | Output bundle path (defaults to `<name>.bundle.js`). |
-| `format`       | `str`  | `"esm"`    | Bundle format (`"esm"` or `"iife"`).                 |
-| `minify`       | `bool` | `False`    | Whether to minify bundled output.                    |
-| `sourcemap`    | `bool` | `False`    | Whether to generate source maps.                     |
-| `bundler_tool` | `str`  | `""`       | Optional external bundler executable (e.g. esbuild). |
-
-With npm packages (`ts_npm_module` dependencies) the bundle is built by
-`deno bundle`, using the pinned esbuild of `esbuild_toolchain`, and
-`bundler_tool` is not used. See
-[Bundling and compiling](usage.md#bundling-and-compiling).
+| Argument    | Type   | Default    | Description                                                                  |
+| :---------- | :----- | :--------- | :--------------------------------------------------------------------------- |
+| `name`      | `str`  | (required) | Target name.                                                                 |
+| `main`      | `str`  | (required) | Entrypoint source file.                                                      |
+| `out`       | `str`  | `""`       | Output bundle path (defaults to `<name>.bundle.js`).                         |
+| `format`    | `str`  | `"esm"`    | Bundle format (`"esm"`, `"iife"`, or `"cjs"`).                               |
+| `target`    | `str`  | `""`       | Bundle target (`"browser"`, `"bun"`, or `"node"`; defaults to browser/iife). |
+| `minify`    | `bool` | `False`    | Whether to minify bundled output.                                            |
+| `sourcemap` | `bool` | `False`    | Whether to generate source maps.                                             |
+| `flags`     | `list` | `[]`       | Additional flags passed to `bun build`.                                      |
 
 ---
 
@@ -278,51 +281,32 @@ library may use properties that another library of the bundle defines.
 
 ## `ts_test`
 
-Runs hermetic unit or simulated DOM tests using Deno test runner or Vitest.
+Runs hermetic unit or simulated DOM tests using Vitest on Bun.
 
 ```starlark
-# Standard Deno test runner
 ts_test(
     name = "calculator_test",
     srcs = ["calculator_test.ts"],
     deps = [":calculator"],
 )
-
-# Vitest runner with hermetic toolchain cache
-ts_test(
-    name = "calculator_vitest_test",
-    srcs = ["calculator_vitest_test.ts"],
-    deps = [":calculator"],
-    runner = "vitest",
-)
 ```
 
 ### Arguments
 
-| Argument | Type   | Default    | Description                           |
-| :------- | :----- | :--------- | :------------------------------------ |
-| `name`   | `str`  | (required) | Target name.                          |
-| `srcs`   | `list` | (required) | Test source files.                    |
-| `deps`   | `list` | `[]`       | Dependent libraries.                  |
-| `data`   | `list` | `[]`       | Runtime test data.                    |
-| `runner` | `str`  | `"deno"`   | Test runner (`"deno"` or `"vitest"`). |
+| Argument | Type   | Default    | Description                                      |
+| :------- | :----- | :--------- | :----------------------------------------------- |
+| `name`   | `str`  | (required) | Target name.                                     |
+| `srcs`   | `list` | (required) | Test source files.                               |
+| `deps`   | `list` | `[]`       | Dependent libraries.                             |
+| `data`   | `list` | `[]`       | Runtime test data.                               |
+| `runner` | `str`  | `"vitest"` | Unit test runner (only `"vitest"` is supported). |
 
 ---
 
 ## `vitest_toolchain`
 
-Assembles a hermetic Vitest toolchain using Deno cache.
-
-The versions of the cache's packages are chosen when it is built, by a window of
-time that ends then, and Deno keeps the registry's whole list of versions beside
-them. Used on a later day, Deno chooses again, sees newer versions in that list,
-and either fetches them into the cache while a build runs (racing with the
-targets that copy it) or, in a test run (`--cached-only`), stops with
-`npm package not found in cache`. So after `deno cache` the rule runs
-`please_ts freeze-cache`, which takes from each package's list the versions
-newer than the newest one cached: Deno can then choose only what is there, on
-any day. A package with nothing cached (an optional one for another platform)
-keeps its list.
+Assembles a read-only Vitest and `@vitest/coverage-v8` `node_modules` directory
+using Bun.
 
 ```starlark
 vitest_toolchain(
@@ -333,18 +317,18 @@ vitest_toolchain(
 
 ### Arguments
 
-| Argument  | Type  | Default       | Description                                            |
-| :-------- | :---- | :------------ | :----------------------------------------------------- |
-| `name`    | `str` | `"toolchain"` | Target name.                                           |
-| `version` | `str` | `"5.0.1"`     | Vitest version to cache and bundle for test execution. |
+| Argument  | Type  | Default       | Description                                     |
+| :-------- | :---- | :------------ | :---------------------------------------------- |
+| `name`    | `str` | `"toolchain"` | Target name.                                    |
+| `version` | `str` | `"5.0.1"`     | Vitest and `@vitest/coverage-v8` exact version. |
 
 ---
 
 ## `esbuild_toolchain`
 
-Provides the pinned esbuild binary that `deno bundle` runs to bundle npm
-packages (Deno would download its own). The `EsbuildTool` config key points at
-it (`//tools/esbuild_toolchain:toolchain|esbuild` by default).
+Provides the pinned `esbuild` binary used by `css_bundle` for deterministic CSS
+minification. The `EsbuildTool` config key points at it
+(`//tools/esbuild_toolchain:toolchain|esbuild` by default).
 
 ```starlark
 esbuild_toolchain(

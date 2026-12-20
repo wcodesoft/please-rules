@@ -6,22 +6,22 @@ import (
 	"os/exec"
 	"path/filepath"
 
-	"tools/please_ts/importmap"
-	"tools/please_ts/npmcache"
+	"tools/please_ts/bunenv"
 )
 
-// Options holds configuration for compiling a standalone executable via deno compile.
+// Options holds configuration for compiling a standalone executable via `bun build --compile`.
 type Options struct {
-	Deno       string
+	Bun        string
 	Out        string
 	Main       string
 	Srcs       []string
 	Deps       []string
 	ModuleName string
+	Trim       bool
 	Flags      []string
 }
 
-// Run compiles the TypeScript program into a standalone executable.
+// Run compiles the TypeScript program into a standalone native executable offline.
 func Run(opts Options) error {
 	if opts.Main == "" {
 		return fmt.Errorf("main entry point must be specified for ts_binary")
@@ -30,68 +30,48 @@ func Run(opts Options) error {
 		return fmt.Errorf("output binary path must be specified for ts_binary")
 	}
 
-	denoBin := opts.Deno
-	if denoBin == "" {
-		denoBin = "deno"
+	bunBin := opts.Bun
+	if bunBin == "" {
+		bunBin = "bun"
 	}
 
-	tmpDir, err := os.MkdirTemp("", "please_ts_binary_*")
+	env, err := bunenv.Prepare(bunenv.Options{
+		WorkDir:    ".",
+		ModuleName: opts.ModuleName,
+		Srcs:       opts.Srcs,
+		Deps:       opts.Deps,
+	})
 	if err != nil {
-		return fmt.Errorf("failed to create temp dir: %w", err)
+		return fmt.Errorf("failed preparing binary environment: %w", err)
 	}
-	defer os.RemoveAll(tmpDir)
+	defer env.Cleanup()
 
-	denoCacheDir := filepath.Join(tmpDir, ".deno_cache")
-	if err := os.MkdirAll(denoCacheDir, 0755); err != nil {
-		return fmt.Errorf("failed to create DENO_DIR: %w", err)
-	}
-
-	// npm packages provided by ts_npm_module targets are merged into the per-run Deno cache,
-	// and the executable embeds them from there.
-	if _, err := npmcache.Prepare(".", denoCacheDir); err != nil {
-		return fmt.Errorf("failed preparing the npm cache: %w", err)
-	}
-
-	// Synthesize import map
-	importMapPath := ".import_map.json"
-	im, err := importmap.Synthesize(opts.ModuleName, opts.Srcs, opts.Deps, ".")
-	if err != nil {
-		return fmt.Errorf("failed synthesizing import map: %w", err)
-	}
-	if err := im.WriteToFile(importMapPath); err != nil {
-		return fmt.Errorf("failed writing import map: %w", err)
-	}
-	defer os.Remove(importMapPath)
-
-	// Ensure destination directory exists
 	if err := os.MkdirAll(filepath.Dir(opts.Out), 0755); err != nil {
 		return err
 	}
 
-	// Run `deno compile --no-remote --import-map ... -o <out> <flags...> <main>`
-	args := []string{
-		"compile",
-		"--no-remote",
-		"--unstable-detect-cjs",
-		"--import-map", importMapPath,
-		"-o", opts.Out,
-	}
-	// npm packages come from the merged cache only: a ts_npm_module missing from the
-	// target's deps must fail here, not be downloaded.
-	if im.HasNpmSpecifiers() {
-		args = append(args, "--cached-only")
-	}
-	args = append(args, opts.Flags...)
-	args = append(args, opts.Main)
-
-	cmd := exec.Command(denoBin, args...)
-	cmd.Env = append(os.Environ(), "DENO_DIR="+denoCacheDir)
+	args := buildCompileArgs(opts, env.TsConfigPath)
+	cmd := exec.Command(bunBin, args...)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("deno compile failed: %w", err)
+		return fmt.Errorf("bun build --compile failed: %w", err)
 	}
-
 	return nil
+}
+
+func buildCompileArgs(opts Options, tsConfigPath string) []string {
+	args := []string{
+		"--tsconfig-override=" + tsConfigPath,
+		"--no-install",
+		"build",
+		"--compile",
+	}
+	if opts.Trim {
+		args = append(args, "--trim")
+	}
+	args = append(args, opts.Main, "--outfile="+opts.Out)
+	args = append(args, opts.Flags...)
+	return args
 }

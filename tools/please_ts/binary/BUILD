@@ -5,8 +5,7 @@ go_library(
     srcs = ["binary.go"],
     visibility = ["//tools/please_ts/..."],
     deps = [
-        "//tools/please_ts/importmap",
-        "//tools/please_ts/npmcache",
+        "//tools/please_ts/bunenv",
     ],
 )
 
@@ -17,7 +16,6 @@ go_test(
         "binary_test.go",
     ],
     deps = [
-        "//tools/please_ts/importmap",
-        "//tools/please_ts/npmcache",
+        "//tools/please_ts/bunenv",
     ],
 )

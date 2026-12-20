@@ -4,12 +4,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // RunOptions configures test execution.
 type RunOptions struct {
-	Deno          string
-	Runner        string // "deno" | "vitest" | "browser"
+	Bun           string
+	Runner        string // "vitest" | "browser"
 	Srcs          []string
 	Deps          []string
 	ModuleName    string
@@ -68,11 +69,39 @@ func (opts RunOptions) Run() error {
 		return opts.runBrowserTest(resultsFile)
 	}
 
-	if opts.Runner == "vitest" {
-		return opts.runVitest(resultsFile)
+	if opts.Runner != "" && opts.Runner != "vitest" {
+		return fmt.Errorf("unsupported test runner %q: only \"vitest\" is supported for ts_test", opts.Runner)
 	}
 
-	return opts.runDeno(resultsFile)
+	return opts.runVitest(resultsFile)
+}
+
+func resolveSources(srcs []string) []string {
+	var resolvedSrcs []string
+	for _, s := range srcs {
+		if _, err := os.Stat(s); err == nil {
+			resolvedSrcs = append(resolvedSrcs, s)
+			continue
+		}
+		found := false
+		_ = filepath.Walk(".", func(path string, info os.FileInfo, err error) error {
+			if err != nil {
+				return nil
+			}
+			if info.IsDir() && info.Name() == "node_modules" {
+				return filepath.SkipDir
+			}
+			if !found && !info.IsDir() && (path == s || filepath.Base(path) == s || strings.HasSuffix(path, "/"+s)) {
+				resolvedSrcs = append(resolvedSrcs, path)
+				found = true
+			}
+			return nil
+		})
+		if !found {
+			resolvedSrcs = append(resolvedSrcs, s)
+		}
+	}
+	return resolvedSrcs
 }
 
 // prepareLcovFile resets the raw lcov export to an empty file.

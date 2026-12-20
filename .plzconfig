@@ -11,7 +11,8 @@ Stdlib = //third_party/go:std
 [Plugin "ts"]
 Target = //plugins:ts
 PleaseTsTool = //tools/please_ts:please_ts
-DenoTool = //tools/ts_toolchain:toolchain|deno
+BunTool = //tools/ts_toolchain:toolchain|bun
+TscTool = //tools/ts_toolchain:toolchain|tsc
 BrowserTool = //tools/browser_toolchain:toolchain|chromium
 VitestTool = //tools/vitest_toolchain:toolchain
 EsbuildTool = //tools/esbuild_toolchain:toolchain|esbuild
@@ -28,10 +29,16 @@ DefaultValue = //tools:please_ts
 Help = A path or build label for the please_ts tool
 Inherit = true
 
-[PluginConfig "deno_tool"]
-ConfigKey = DenoTool
-DefaultValue = deno
-Help = Path to the deno binary or toolchain target to use
+[PluginConfig "bun_tool"]
+ConfigKey = BunTool
+DefaultValue = bun
+Help = Path to the bun binary or toolchain target to use
+Inherit = true
+
+[PluginConfig "tsc_tool"]
+ConfigKey = TscTool
+DefaultValue = tsc
+Help = Path to the tsc binary or toolchain target to use
 Inherit = true
 
 [PluginConfig "browser_tool"]

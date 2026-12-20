@@ -1,23 +1,23 @@
-# TypeScript & Deno Rules for Please
+# TypeScript Rules for Please
 
-This directory contains the first-class, hermetic TypeScript and Deno build
-rules for [Please](https://please.build).
+This directory documents the hermetic TypeScript build rules for
+[Please](https://please.build), backed by Bun (`1.5.0`), native TypeScript `tsc`
+(`7.1.2`), and Vitest.
 
 ---
 
 ## Highlights
 
-- **100% Hermetic**: Uses a standalone, pinned Deno toolchain (`v2.2.3`). No
-  host-installed Node.js, npm, or Deno required.
-- **Zero `node_modules`**: No committed or generated `node_modules/` directories
-  in the workspace.
-- **Zero Foreign Lockfiles**: Dependencies and module graphs are declared purely
-  as native Please build definitions.
-- **Strict Boundary Enforcement**: Builds execute strictly offline with
-  `--no-remote`. Targets can only import their declared `deps` via target-local
-  ephemeral import maps.
-- **Dual-Mode Orchestration**: Uses the `please_ts` helper tool for import map
-  synthesis, type checking, bundling, testing, and npm tarball unpacking.
+- **Hermetic Toolchain**: Pins standalone Bun (`1.5.0`), native `tsc` (`7.1.2`),
+  and Bun/Node type definitions by SHA-256. No host Node.js, npm, or Bun
+  required.
+- **No Workspace `node_modules` or Lockfiles**: Third-party npm dependencies are
+  declared with `ts_npm_module` or `ts_module` and materialized per sandbox into
+  an isolated `node_modules/.please/` store.
+- **Strict Boundary Enforcement**: Builds and tests run offline with
+  `--no-install`. Targets can import only their declared `deps`.
+- **Single Unit Test Runner**: `ts_test` runs Vitest on Bun with JUnit XML and
+  full function and branch (`FN`/`FNDA`/`BRDA`) LCOV coverage.
 
 ---
 
@@ -32,7 +32,7 @@ plugin_repo(
     name = "ts",
     owner = "wcodesoft",
     plugin = "please-rules",
-    revision = "ts-v0.1.0",
+    revision = "ts-v1.0.0",
 )
 ```
 
@@ -41,7 +41,8 @@ In `.plzconfig`:
 ```ini
 [Plugin "ts"]
 Target = //plugins:ts
-DenoTool = //tools/ts_toolchain:toolchain|deno
+BunTool = //tools/ts_toolchain:toolchain|bun
+TscTool = //tools/ts_toolchain:toolchain|tsc
 ```
 
 ### 2. Define Targets

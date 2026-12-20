@@ -5,36 +5,26 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
-	"strings"
 
-	"tools/please_ts/importmap"
+	"tools/please_ts/bunenv"
 )
 
-// Options holds configuration for bundling JavaScript/TypeScript assets.
+// Options holds configuration for bundling JavaScript/TypeScript assets with Bun.
 type Options struct {
-	Deno        string
-	BundlerTool string
-	Out         string
-	Main        string
-	Srcs        []string
-	Deps        []string
-	ModuleName  string
-	Format      string // "esm" | "iife"
-	Minify      bool
-	Sourcemap   bool
-	Flags       []string
-
-	// EsbuildBinary is the pinned esbuild executable that `deno bundle` runs. It is needed
-	// when the target depends on npm packages (ts_npm_module), which esbuild cannot resolve
-	// itself: Deno does, and bundles through esbuild.
-	EsbuildBinary string
-	// EsbuildCacheVersion overrides the directory (esbuild-<version>) under DENO_DIR/dl in
-	// which that Deno version looks for its esbuild, for a Deno version this tool does not know.
-	EsbuildCacheVersion string
+	Bun        string
+	Out        string
+	Main       string
+	Srcs       []string
+	Deps       []string
+	ModuleName string
+	Format     string // "esm" | "iife" | "cjs"
+	Target     string // "browser" | "bun" | "node" (defaults to "browser" for iife)
+	Minify     bool
+	Sourcemap  bool
+	Flags      []string
 }
 
-// Run bundles the source files into a single distribution asset using esbuild by default.
+// Run bundles the source files and all staged dependencies into a single asset using `bun build`.
 func Run(opts Options) error {
 	if opts.Main == "" {
 		return fmt.Errorf("main entry point must be specified for ts_bundle")
@@ -47,110 +37,56 @@ func Run(opts Options) error {
 		return err
 	}
 
-	im, err := importmap.Synthesize(opts.ModuleName, opts.Srcs, opts.Deps, ".")
+	bunBin := opts.Bun
+	if bunBin == "" {
+		bunBin = "bun"
+	}
+
+	env, err := bunenv.Prepare(bunenv.Options{
+		WorkDir:    ".",
+		ModuleName: opts.ModuleName,
+		Srcs:       opts.Srcs,
+		Deps:       opts.Deps,
+	})
 	if err != nil {
-		return fmt.Errorf("failed synthesizing import map: %w", err)
+		return fmt.Errorf("failed preparing bundle environment: %w", err)
 	}
+	defer env.Cleanup()
 
-	// npm packages are resolved by Deno from the cache slices of the ts_npm_module targets
-	// the target depends on; everything else goes through esbuild with aliases.
-	if im.HasNpmSpecifiers() {
-		return runDenoBundle(opts, im)
+	args := buildBunArgs(opts, env.TsConfigPath)
+	cmd := exec.Command(bunBin, args...)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("bun build failed: %w", err)
 	}
-	return runEsbuildBundler(opts, im)
+	return nil
 }
 
-func isValidEsbuildAlias(name string) bool {
-	if name == "" || name == "." || name == ".." {
-		return false
+func buildBunArgs(opts Options, tsConfigPath string) []string {
+	args := []string{
+		"--tsconfig-override=" + tsConfigPath,
+		"--no-install",
+		"build",
+		opts.Main,
+		"--outfile=" + opts.Out,
 	}
-	if strings.HasPrefix(name, "./") || strings.HasPrefix(name, "../") || strings.HasPrefix(name, "/") || strings.HasPrefix(name, "\\") {
-		return false
-	}
-	if strings.Contains(name, "://") {
-		return false
-	}
-	return true
-}
-
-func buildEsbuildArgs(opts Options, im *importmap.ImportMap) []string {
-	args := []string{opts.Main, "--outfile=" + opts.Out, "--bundle"}
 	if opts.Format != "" {
 		args = append(args, "--format="+opts.Format)
+	}
+	target := opts.Target
+	if target == "" && opts.Format == "iife" {
+		target = "browser"
+	}
+	if target != "" {
+		args = append(args, "--target="+target)
 	}
 	if opts.Minify {
 		args = append(args, "--minify")
 	}
 	if opts.Sourcemap {
-		args = append(args, "--sourcemap")
+		args = append(args, "--sourcemap=linked")
 	}
-
-	if im != nil {
-		aliasMap := make(map[string]string)
-		// First pass: add exact matches (keys without trailing slash), which typically point to entry files.
-		for k, target := range im.Imports {
-			if strings.HasSuffix(k, "/") {
-				continue
-			}
-			if !isValidEsbuildAlias(k) {
-				continue
-			}
-			tClean := strings.TrimSuffix(target, "/")
-			if tClean != "" {
-				aliasMap[k] = tClean
-			}
-		}
-		// Second pass: add directory prefix matches if not already mapped.
-		for k, target := range im.Imports {
-			if !strings.HasSuffix(k, "/") {
-				continue
-			}
-			kClean := strings.TrimSuffix(k, "/")
-			if !isValidEsbuildAlias(kClean) {
-				continue
-			}
-			if _, exists := aliasMap[kClean]; !exists {
-				tClean := strings.TrimSuffix(target, "/")
-				if tClean != "" {
-					aliasMap[kClean] = tClean
-				}
-			}
-		}
-
-		aliasKeys := make([]string, 0, len(aliasMap))
-		for k := range aliasMap {
-			aliasKeys = append(aliasKeys, k)
-		}
-		sort.Strings(aliasKeys)
-
-		for _, k := range aliasKeys {
-			args = append(args, fmt.Sprintf("--alias:%s=%s", k, aliasMap[k]))
-		}
-	}
-
 	args = append(args, opts.Flags...)
 	return args
-}
-
-func runEsbuildBundler(opts Options, im *importmap.ImportMap) error {
-	args := buildEsbuildArgs(opts, im)
-
-	// Execute bundler:
-	// If an external bundler tool is explicitly configured, use it.
-	// Otherwise, use the hermetic Deno executable (passed via opts.Deno) to execute esbuild.
-	var cmd *exec.Cmd
-	if opts.BundlerTool != "" {
-		cmd = exec.Command(opts.BundlerTool, args...)
-	} else {
-		denoBin := opts.Deno
-		if denoBin == "" {
-			denoBin = "deno"
-		}
-		denoArgs := append([]string{"run", "-A", "npm:esbuild"}, args...)
-		cmd = exec.Command(denoBin, denoArgs...)
-	}
-
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	return cmd.Run()
 }

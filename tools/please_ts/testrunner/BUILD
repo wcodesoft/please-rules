@@ -6,9 +6,9 @@ go_library(
     visibility = ["//tools/please_ts/..."],
     deps = [
         "//tools/common/lcov",
+        "//tools/please_ts/bunenv",
         "//tools/please_ts/bundle",
         "//tools/please_ts/importmap",
-        "//tools/please_ts/npmcache",
     ],
 )
 
@@ -17,8 +17,8 @@ go_test(
     srcs = glob(["*.go"]),
     deps = [
         "//tools/common/lcov",
+        "//tools/please_ts/bunenv",
         "//tools/please_ts/bundle",
         "//tools/please_ts/importmap",
-        "//tools/please_ts/npmcache",
     ],
 )

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -33,30 +32,6 @@ type coverageLine struct {
 type coverageFileRecord struct {
 	Filename string
 	Lines    []coverageLine
-}
-
-func generateDenoCoverage(denoBin, covDir, outputFile, denoCacheDir, lcovFile string) error {
-	if err := os.MkdirAll(filepath.Dir(outputFile), 0755); err != nil {
-		return err
-	}
-
-	var stdout, stderr bytes.Buffer
-	cmd := exec.Command(denoBin, "coverage", "--lcov", covDir)
-	cmd.Env = append(os.Environ(), "DENO_DIR="+denoCacheDir)
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-
-	if err := cmd.Run(); err != nil {
-		_ = os.WriteFile(outputFile, []byte("<?xml version=\"1.0\" ?>\n<coverage>\n  <packages/>\n</coverage>\n"), 0644)
-		return fmt.Errorf("deno coverage (%v): %s", err, stderr.String())
-	}
-
-	cwd, _ := os.Getwd()
-	xmlData := lcovToCoberturaXML(stdout.Bytes(), cwd)
-	if err := os.WriteFile(outputFile, xmlData, 0644); err != nil {
-		return err
-	}
-	return writeRawLcov(lcovFile, stdout.Bytes(), cwd)
 }
 
 // coveragePath maps a source path found in an lcov report to the repository-relative
