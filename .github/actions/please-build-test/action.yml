@@ -17,6 +17,16 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Cache Please & Toolchains
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.please
+          ~/.cache/please
+        key: please-${{ github.base_ref || github.ref_name }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.plzconfig', 'pleasew', 'plugins/BUILD', 'third_party/**', 'build_defs/**', 'tools/*_toolchain/**') }}
+        restore-keys: |
+          please-${{ github.base_ref || github.ref_name }}-${{ runner.os }}-${{ runner.arch }}-
+
     - name: Build targets
       shell: bash
       env:
