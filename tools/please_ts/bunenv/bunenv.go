@@ -27,7 +27,8 @@ type Options struct {
 	ModuleName     string
 	Srcs           []string
 	Deps           []string
-	Files          []string // when non-empty, written to tsconfig.json "files" (used by tsc)
+	Files          []string          // when non-empty, written to tsconfig.json "files" (used by tsc)
+	ExtraPaths     map[string]string // explicit module specifier -> path overrides merged into tsconfig paths
 }
 
 // Env holds the prepared paths and a cleanup callback.
@@ -91,7 +92,7 @@ func Prepare(opts Options) (*Env, error) {
 		return nil, err
 	}
 
-	paths := buildTsConfigPaths(im, absWork, filepath.Dir(absTsConfig), env.NpmPackages)
+	paths := buildTsConfigPaths(im, absWork, filepath.Dir(absTsConfig), env.NpmPackages, opts.ExtraPaths)
 	if err := writeTsConfig(absTsConfig, paths, opts.Files, opts.TypesDir != "", workDir); err != nil {
 		env.Cleanup()
 		return nil, fmt.Errorf("failed writing tsconfig: %w", err)
@@ -811,15 +812,17 @@ func copyFile(src, dst string) error {
 	return err
 }
 
-func buildTsConfigPaths(im *importmap.ImportMap, absWork, configDir string, npmPkgs map[string]string) map[string][]string {
+func buildTsConfigPaths(im *importmap.ImportMap, absWork, configDir string, npmPkgs, extraPaths map[string]string) map[string][]string {
 	paths := map[string][]string{}
-	if im == nil {
-		return paths
-	}
-	for k, target := range im.Imports {
-		if !shouldMapPathKey(k, target, npmPkgs) {
-			continue
+	if im != nil {
+		for k, target := range im.Imports {
+			if !shouldMapPathKey(k, target, npmPkgs) {
+				continue
+			}
+			paths[k] = []string{toConfigRelPath(target, absWork, configDir)}
 		}
+	}
+	for k, target := range extraPaths {
 		paths[k] = []string{toConfigRelPath(target, absWork, configDir)}
 	}
 	return paths

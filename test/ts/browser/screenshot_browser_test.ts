@@ -1,7 +1,5 @@
 /// <reference lib="dom" />
-declare const Deno: {
-  test: (name: string, fn: () => void | Promise<void>) => void;
-};
+import { test } from "vitest";
 declare const expectScreenshot: (
   name: string,
   options?: { selector?: string; fullPage?: boolean },
@@ -26,13 +24,13 @@ function mount(): () => void {
   };
 }
 
-Deno.test("an element screenshot matches the golden", async () => {
+test("an element screenshot matches the golden", async () => {
   const unmount = mount();
   await expectScreenshot("card", { selector: ".card" });
   unmount();
 });
 
-Deno.test("a full page screenshot covers content below the viewport", async () => {
+test("a full page screenshot covers content below the viewport", async () => {
   const unmount = mount();
   await expectScreenshot("page", { fullPage: true });
   unmount();
