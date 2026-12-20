@@ -43,65 +43,72 @@ func (opts RunOptions) Run() error {
 		return fmt.Errorf("no test source files specified")
 	}
 
-	resultsFile := opts.ResultsFile
-	if resultsFile == "" {
-		resultsFile = "test.results"
-	}
-	if err := os.MkdirAll(filepath.Dir(resultsFile), 0755); err != nil {
+	resultsFile, err := opts.prepareOutputs()
+	if err != nil {
 		return err
-	}
-
-	// The raw lcov export is a declared test output: create it up front so it exists
-	// (empty) when coverage is off or the tool produces nothing.
-	if err := opts.prepareLcovFile(); err != nil {
-		return err
-	}
-
-	// The snapshot recordings are a declared test output: create the directory up front so it
-	// exists (empty) when no test records anything.
-	if opts.SnapshotsOut != "" {
-		if err := os.MkdirAll(opts.SnapshotsOut, 0755); err != nil {
-			return err
-		}
 	}
 
 	if opts.Browser != "" && opts.Runner != "vitest" {
 		return opts.runBrowserTest(resultsFile)
 	}
-
 	if opts.Runner != "" && opts.Runner != "vitest" {
 		return fmt.Errorf("unsupported test runner %q: only \"vitest\" is supported for ts_test", opts.Runner)
 	}
-
 	return opts.runVitest(resultsFile)
 }
 
-func resolveSources(srcs []string) []string {
-	var resolvedSrcs []string
-	for _, s := range srcs {
-		if _, err := os.Stat(s); err == nil {
-			resolvedSrcs = append(resolvedSrcs, s)
-			continue
-		}
-		found := false
-		_ = filepath.Walk(".", func(path string, info os.FileInfo, err error) error {
-			if err != nil {
-				return nil
-			}
-			if info.IsDir() && info.Name() == "node_modules" {
-				return filepath.SkipDir
-			}
-			if !found && !info.IsDir() && (path == s || filepath.Base(path) == s || strings.HasSuffix(path, "/"+s)) {
-				resolvedSrcs = append(resolvedSrcs, path)
-				found = true
-			}
-			return nil
-		})
-		if !found {
-			resolvedSrcs = append(resolvedSrcs, s)
+func (opts RunOptions) prepareOutputs() (string, error) {
+	resultsFile := opts.ResultsFile
+	if resultsFile == "" {
+		resultsFile = "test.results"
+	}
+	if err := os.MkdirAll(filepath.Dir(resultsFile), 0755); err != nil {
+		return "", err
+	}
+	if err := opts.prepareLcovFile(); err != nil {
+		return "", err
+	}
+	if opts.SnapshotsOut != "" {
+		if err := os.MkdirAll(opts.SnapshotsOut, 0755); err != nil {
+			return "", err
 		}
 	}
+	return resultsFile, nil
+}
+
+func resolveSources(srcs []string) []string {
+	resolvedSrcs := make([]string, 0, len(srcs))
+	for _, s := range srcs {
+		resolvedSrcs = append(resolvedSrcs, resolveSingleSource(s))
+	}
 	return resolvedSrcs
+}
+
+func resolveSingleSource(s string) string {
+	if _, err := os.Stat(s); err == nil {
+		return s
+	}
+	found := ""
+	_ = filepath.Walk(".", func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return nil
+		}
+		if info.IsDir() && info.Name() == "node_modules" {
+			return filepath.SkipDir
+		}
+		if found == "" && !info.IsDir() && matchesSourcePath(path, s) {
+			found = path
+		}
+		return nil
+	})
+	if found != "" {
+		return found
+	}
+	return s
+}
+
+func matchesSourcePath(path, want string) bool {
+	return path == want || filepath.Base(path) == want || strings.HasSuffix(path, "/"+want)
 }
 
 // prepareLcovFile resets the raw lcov export to an empty file.

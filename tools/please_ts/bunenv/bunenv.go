@@ -69,29 +69,7 @@ type rootLink struct {
 // Prepare synthesizes the import map, materializes an isolated node_modules directory from staged
 // ts_npm_module and ts_module targets, and writes a tsconfig.json with exact module path mappings.
 func Prepare(opts Options) (*Env, error) {
-	workDir := opts.WorkDir
-	if workDir == "" {
-		workDir = "."
-	}
-	absWork, err := filepath.Abs(workDir)
-	if err != nil {
-		return nil, err
-	}
-
-	nodeModulesDir := opts.NodeModulesDir
-	if nodeModulesDir == "" {
-		nodeModulesDir = filepath.Join(absWork, "node_modules")
-	}
-	absNM, err := filepath.Abs(nodeModulesDir)
-	if err != nil {
-		return nil, err
-	}
-
-	tsConfigPath := opts.TsConfigPath
-	if tsConfigPath == "" {
-		tsConfigPath = filepath.Join(absWork, ".tsconfig.please.json")
-	}
-	absTsConfig, err := filepath.Abs(tsConfigPath)
+	workDir, absWork, absNM, absTsConfig, err := resolveEnvPaths(opts)
 	if err != nil {
 		return nil, err
 	}
@@ -108,103 +86,138 @@ func Prepare(opts Options) (*Env, error) {
 		NpmPackages:    map[string]string{},
 	}
 
-	// Discover enclosing ts_library directories (any directory containing ts_metadata.json)
-	// so we can distinguish direct third-party deps from those embedded inside a library output.
-	libDirs := discoverLibDirs(absWork)
-
-	// Collect all third-party packages from staged ts_npm_module slices and legacy ts_module dirs.
-	instances, roots, err := discoverPackages(absWork, libDirs)
-	if err != nil {
+	if err := env.prepareNodeModules(opts, absWork); err != nil {
 		env.Cleanup()
 		return nil, err
 	}
 
-	nmExisted := pathExists(absNM)
-	createdNM := false
-	needNM := len(instances) > 0 || opts.TypesDir != "" || opts.ExtraNodeMods != ""
-
-	if needNM {
-		if err := os.MkdirAll(absNM, 0755); err != nil {
-			env.Cleanup()
-			return nil, fmt.Errorf("failed creating node_modules: %w", err)
-		}
-		if !nmExisted {
-			env.cleanupPaths = append(env.cleanupPaths, absNM)
-			createdNM = true
-		}
-
-		// Link extra prebuilt node_modules (e.g. vitest_toolchain) first so target deps take precedence.
-		if opts.ExtraNodeMods != "" {
-			added, err := linkTopLevelPackages(opts.ExtraNodeMods, absNM, false)
-			if err != nil {
-				env.Cleanup()
-				return nil, fmt.Errorf("failed linking extra node_modules: %w", err)
-			}
-			if !createdNM {
-				env.cleanupPaths = append(env.cleanupPaths, added...)
-			}
-		}
-
-		// Link toolchain types (@types/bun, bun-types, @types/node, undici-types) when provided.
-		if opts.TypesDir != "" {
-			added, err := linkTopLevelPackages(opts.TypesDir, absNM, false)
-			if err != nil {
-				env.Cleanup()
-				return nil, fmt.Errorf("failed linking toolchain types: %w", err)
-			}
-			if !createdNM {
-				env.cleanupPaths = append(env.cleanupPaths, added...)
-			}
-		}
-
-		// Materialize pnpm-style isolated store under node_modules/.please/
-		if len(instances) > 0 {
-			storeRoot := filepath.Join(absNM, ".please")
-			if err := materializeStore(storeRoot, instances); err != nil {
-				env.Cleanup()
-				return nil, fmt.Errorf("failed materializing npm store: %w", err)
-			}
-			if !createdNM {
-				env.cleanupPaths = append(env.cleanupPaths, storeRoot)
-			}
-
-			byName := indexByName(instances)
-			for _, r := range roots {
-				inst := pickInstance(byName[r.pkgName], r.version)
-				if inst == nil {
-					continue
-				}
-				if r.enclosingLib != "" {
-					// Try isolating inside the enclosing library's node_modules first; fall back to
-					// top-level node_modules if the library output dir is read-only.
-					libNM := filepath.Join(r.enclosingLib, "node_modules")
-					if err := linkPackage(libNM, inst.name, inst.storePath, true); err == nil {
-						env.cleanupPaths = append(env.cleanupPaths, libNM)
-						env.NpmPackages[inst.name] = inst.version
-						continue
-					}
-				}
-				if err := linkPackage(absNM, inst.name, inst.storePath, true); err != nil {
-					env.Cleanup()
-					return nil, fmt.Errorf("failed linking %s: %w", inst.name, err)
-				}
-				if !createdNM {
-					env.cleanupPaths = append(env.cleanupPaths, filepath.Join(absNM, filepath.FromSlash(inst.name)))
-				}
-				env.NpmPackages[inst.name] = inst.version
-			}
-		}
-	}
-
-	// Build tsconfig.json path mappings for first-party modules.
 	paths := buildTsConfigPaths(im, absWork, filepath.Dir(absTsConfig), env.NpmPackages)
-	if err := writeTsConfig(absTsConfig, paths, opts.Files, opts.TypesDir != "", opts.WorkDir); err != nil {
+	if err := writeTsConfig(absTsConfig, paths, opts.Files, opts.TypesDir != "", workDir); err != nil {
 		env.Cleanup()
 		return nil, fmt.Errorf("failed writing tsconfig: %w", err)
 	}
 	env.cleanupPaths = append(env.cleanupPaths, absTsConfig)
 
 	return env, nil
+}
+
+func resolveEnvPaths(opts Options) (workDir, absWork, absNM, absTsConfig string, err error) {
+	workDir = opts.WorkDir
+	if workDir == "" {
+		workDir = "."
+	}
+	absWork, err = filepath.Abs(workDir)
+	if err != nil {
+		return "", "", "", "", err
+	}
+	nmDir := opts.NodeModulesDir
+	if nmDir == "" {
+		nmDir = filepath.Join(absWork, "node_modules")
+	}
+	absNM, err = filepath.Abs(nmDir)
+	if err != nil {
+		return "", "", "", "", err
+	}
+	tsConfig := opts.TsConfigPath
+	if tsConfig == "" {
+		tsConfig = filepath.Join(absWork, ".tsconfig.please.json")
+	}
+	absTsConfig, err = filepath.Abs(tsConfig)
+	if err != nil {
+		return "", "", "", "", err
+	}
+	return workDir, absWork, absNM, absTsConfig, nil
+}
+
+func (e *Env) prepareNodeModules(opts Options, absWork string) error {
+	libDirs := discoverLibDirs(absWork)
+	instances, roots, err := discoverPackages(absWork, libDirs)
+	if err != nil {
+		return err
+	}
+	if len(instances) == 0 && opts.TypesDir == "" && opts.ExtraNodeMods == "" {
+		return nil
+	}
+
+	nmExisted := pathExists(e.NodeModulesDir)
+	if err := os.MkdirAll(e.NodeModulesDir, 0755); err != nil {
+		return fmt.Errorf("failed creating node_modules: %w", err)
+	}
+	createdNM := !nmExisted
+	if createdNM {
+		e.cleanupPaths = append(e.cleanupPaths, e.NodeModulesDir)
+	}
+
+	if err := e.linkExternalDirs(opts, createdNM); err != nil {
+		return err
+	}
+	if len(instances) == 0 {
+		return nil
+	}
+	return e.stageStoreAndRoots(instances, roots, createdNM)
+}
+
+func (e *Env) linkExternalDirs(opts Options, createdNM bool) error {
+	for _, src := range []struct {
+		dir   string
+		label string
+	}{
+		{opts.ExtraNodeMods, "extra node_modules"},
+		{opts.TypesDir, "toolchain types"},
+	} {
+		if src.dir == "" {
+			continue
+		}
+		added, err := linkTopLevelPackages(src.dir, e.NodeModulesDir, false)
+		if err != nil {
+			return fmt.Errorf("failed linking %s: %w", src.label, err)
+		}
+		if !createdNM {
+			e.cleanupPaths = append(e.cleanupPaths, added...)
+		}
+	}
+	return nil
+}
+
+func (e *Env) stageStoreAndRoots(instances map[string]*pkgInstance, roots []rootLink, createdNM bool) error {
+	storeRoot := filepath.Join(e.NodeModulesDir, ".please")
+	if err := materializeStore(storeRoot, instances); err != nil {
+		return fmt.Errorf("failed materializing npm store: %w", err)
+	}
+	if !createdNM {
+		e.cleanupPaths = append(e.cleanupPaths, storeRoot)
+	}
+
+	byName := indexByName(instances)
+	for _, r := range roots {
+		inst := pickInstance(byName[r.pkgName], r.version)
+		if inst == nil {
+			continue
+		}
+		if err := e.linkRootInstance(r, inst, createdNM); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (e *Env) linkRootInstance(r rootLink, inst *pkgInstance, createdNM bool) error {
+	if r.enclosingLib != "" {
+		libNM := filepath.Join(r.enclosingLib, "node_modules")
+		if err := linkPackage(libNM, inst.name, inst.storePath, true); err == nil {
+			e.cleanupPaths = append(e.cleanupPaths, libNM)
+			e.NpmPackages[inst.name] = inst.version
+			return nil
+		}
+	}
+	if err := linkPackage(e.NodeModulesDir, inst.name, inst.storePath, true); err != nil {
+		return fmt.Errorf("failed linking %s: %w", inst.name, err)
+	}
+	if !createdNM {
+		e.cleanupPaths = append(e.cleanupPaths, filepath.Join(e.NodeModulesDir, filepath.FromSlash(inst.name)))
+	}
+	e.NpmPackages[inst.name] = inst.version
+	return nil
 }
 
 // ToolchainTypesDir derives the bundled types/node_modules directory from a ts_toolchain binary
@@ -217,7 +230,6 @@ func ToolchainTypesDir(toolBin string) string {
 	if err != nil {
 		return ""
 	}
-	// Check <dir>/../types/node_modules (for bin/bun) and <dir>/../../types/node_modules (for tsc/lib/tsc)
 	dir := filepath.Dir(abs)
 	for i := 0; i < 3; i++ {
 		cand := filepath.Join(dir, "types", "node_modules")
@@ -233,13 +245,21 @@ func ToolchainTypesDir(toolBin string) string {
 	return ""
 }
 
+func isIgnoredWalkDir(d os.DirEntry) bool {
+	if !d.IsDir() {
+		return false
+	}
+	name := d.Name()
+	return name == "node_modules" || name == ".git"
+}
+
 func discoverLibDirs(root string) map[string]bool {
 	libs := map[string]bool{}
 	_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
-		if d.IsDir() && (d.Name() == "node_modules" || d.Name() == ".git" || d.Name() == ".deno_cache") {
+		if isIgnoredWalkDir(d) {
 			return filepath.SkipDir
 		}
 		if !d.IsDir() && d.Name() == "ts_metadata.json" {
@@ -252,118 +272,140 @@ func discoverLibDirs(root string) map[string]bool {
 
 // enclosingLibDir returns the deepest ts_library directory that strictly contains dir, or "".
 func enclosingLibDir(dir string, libDirs map[string]bool) string {
-	best := ""
 	cur := filepath.Dir(dir)
 	for {
 		if libDirs[cur] {
-			best = cur
-			break
+			return cur
 		}
 		parent := filepath.Dir(cur)
 		if parent == cur {
-			break
+			return ""
 		}
 		cur = parent
 	}
-	return best
+}
+
+type pkgCollector struct {
+	instances map[string]*pkgInstance
+	roots     []rootLink
+	seenRoots map[string]bool
+	libDirs   map[string]bool
+}
+
+func newPkgCollector(libDirs map[string]bool) *pkgCollector {
+	return &pkgCollector{
+		instances: map[string]*pkgInstance{},
+		seenRoots: map[string]bool{},
+		libDirs:   libDirs,
+	}
+}
+
+func (c *pkgCollector) addRoot(name, version, enclosing string) {
+	key := enclosing + "\x00" + name + "@" + version
+	if c.seenRoots[key] {
+		return
+	}
+	c.seenRoots[key] = true
+	c.roots = append(c.roots, rootLink{pkgName: name, version: version, enclosingLib: enclosing})
+}
+
+func (c *pkgCollector) addInstance(name, version, srcDir string) error {
+	if name == "" {
+		return nil
+	}
+	if version == "" {
+		version = "0.0.0"
+	}
+	key := name + "@" + version
+	if _, exists := c.instances[key]; exists {
+		return nil
+	}
+	deps, peers, opts := readPkgDeps(srcDir)
+	c.instances[key] = &pkgInstance{
+		name:     name,
+		version:  version,
+		srcDir:   srcDir,
+		deps:     deps,
+		peerDeps: peers,
+		optDeps:  opts,
+		storeKey: strings.ReplaceAll(name, "/", "+") + "@" + version,
+	}
+	return nil
 }
 
 func discoverPackages(absWork string, libDirs map[string]bool) (map[string]*pkgInstance, []rootLink, error) {
-	instances := map[string]*pkgInstance{}
-	var roots []rootLink
-	seenRoots := map[string]bool{}
-
-	addRoot := func(name, version, enclosing string) {
-		key := enclosing + "\x00" + name + "@" + version
-		if seenRoots[key] {
-			return
-		}
-		seenRoots[key] = true
-		roots = append(roots, rootLink{pkgName: name, version: version, enclosingLib: enclosing})
+	c := newPkgCollector(libDirs)
+	if err := c.collectNpmSlices(absWork); err != nil {
+		return nil, nil, err
 	}
+	c.collectLegacyModules(absWork)
+	sortRootLinks(c.roots)
+	return c.instances, c.roots, nil
+}
 
-	addInstance := func(name, version, srcDir string) error {
-		if name == "" {
-			return nil
-		}
-		if version == "" {
-			version = "0.0.0"
-		}
-		key := name + "@" + version
-		if _, exists := instances[key]; exists {
-			return nil
-		}
-		deps, peers, opts := readPkgDeps(srcDir)
-		instances[key] = &pkgInstance{
-			name:     name,
-			version:  version,
-			srcDir:   srcDir,
-			deps:     deps,
-			peerDeps: peers,
-			optDeps:  opts,
-			storeKey: strings.ReplaceAll(name, "/", "+") + "@" + version,
-		}
-		return nil
-	}
-
-	// 1. Discover ts_npm_module slices (directories with ts_npm.json).
-	sliceDirs := npmcache.Discover(absWork)
-	for _, sliceDir := range sliceDirs {
+func (c *pkgCollector) collectNpmSlices(absWork string) error {
+	for _, sliceDir := range npmcache.Discover(absWork) {
 		slice, err := npmcache.Read(sliceDir)
 		if err != nil {
 			continue
 		}
-		enclosing := enclosingLibDir(sliceDir, libDirs)
-		addRoot(slice.Name, slice.Version, enclosing)
-
-		// Walk <sliceDir>/npm/registry.npmjs.org/<pkg>/<version>/ to pick up the root and all bundled transitive deps.
+		c.addRoot(slice.Name, slice.Version, enclosingLibDir(sliceDir, c.libDirs))
 		regDir := filepath.Join(sliceDir, "npm", "registry.npmjs.org")
-		if err := collectRegistryPackages(regDir, addInstance); err != nil {
-			return nil, nil, err
+		if err := collectRegistryPackages(regDir, c.addInstance); err != nil {
+			return err
 		}
 	}
+	return nil
+}
 
-	// 2. Discover legacy ts_module directories (directories with ts_module.json).
+func (c *pkgCollector) collectLegacyModules(absWork string) {
 	_ = filepath.WalkDir(absWork, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
-		if d.IsDir() && (d.Name() == "node_modules" || d.Name() == ".git" || d.Name() == ".deno_cache") {
+		if isIgnoredWalkDir(d) {
 			return filepath.SkipDir
 		}
 		if !d.IsDir() && d.Name() == "ts_module.json" {
-			modDir := filepath.Dir(path)
-			data, rerr := os.ReadFile(path)
-			if rerr != nil {
-				return nil
-			}
-			var meta importmap.ModuleMetadata
-			if json.Unmarshal(data, &meta) != nil || meta.Name == "" {
-				return nil
-			}
-			ver := meta.Version
-			if ver == "" {
-				ver = readPkgVersion(modDir)
-			}
-			if ver == "" {
-				ver = "0.0.0"
-			}
-			_ = addInstance(meta.Name, ver, modDir)
-			enclosing := enclosingLibDir(modDir, libDirs)
-			addRoot(meta.Name, ver, enclosing)
-
-			// Also discover any unpacked transitive deps under <modDir>/.deps/
-			depsDir := filepath.Join(modDir, ".deps")
-			if info, serr := os.Stat(depsDir); serr == nil && info.IsDir() {
-				collectNodeModulesDir(depsDir, addInstance)
-			}
+			c.registerLegacyModule(path)
 		}
 		return nil
 	})
+}
 
+func (c *pkgCollector) registerLegacyModule(metaPath string) {
+	data, err := os.ReadFile(metaPath)
+	if err != nil {
+		return
+	}
+	var meta importmap.ModuleMetadata
+	if json.Unmarshal(data, &meta) != nil || meta.Name == "" {
+		return
+	}
+	modDir := filepath.Dir(metaPath)
+	ver := resolveModuleVersion(meta.Version, modDir)
+	_ = c.addInstance(meta.Name, ver, modDir)
+	c.addRoot(meta.Name, ver, enclosingLibDir(modDir, c.libDirs))
+
+	depsDir := filepath.Join(modDir, ".deps")
+	if info, err := os.Stat(depsDir); err == nil && info.IsDir() {
+		collectNodeModulesDir(depsDir, c.addInstance)
+	}
+}
+
+func resolveModuleVersion(metaVer, modDir string) string {
+	if metaVer != "" {
+		return metaVer
+	}
+	if ver := readPkgVersion(modDir); ver != "" {
+		return ver
+	}
+	return "0.0.0"
+}
+
+func sortRootLinks(roots []rootLink) {
 	sort.Slice(roots, func(i, j int) bool {
 		if roots[i].enclosingLib != roots[j].enclosingLib {
-			// Direct roots (empty enclosingLib) come first.
 			return roots[i].enclosingLib < roots[j].enclosingLib
 		}
 		if roots[i].pkgName != roots[j].pkgName {
@@ -371,8 +413,6 @@ func discoverPackages(absWork string, libDirs map[string]bool) (map[string]*pkgI
 		}
 		return roots[i].version < roots[j].version
 	})
-
-	return instances, roots, nil
 }
 
 func collectRegistryPackages(regDir string, add func(name, version, srcDir string) error) error {
@@ -387,25 +427,30 @@ func collectRegistryPackages(regDir string, add func(name, version, srcDir strin
 		if !e.IsDir() {
 			continue
 		}
+		entryPath := filepath.Join(regDir, e.Name())
 		if strings.HasPrefix(e.Name(), "@") {
-			scope := e.Name()
-			scopeDir := filepath.Join(regDir, scope)
-			pkgs, err := os.ReadDir(scopeDir)
-			if err != nil {
-				continue
-			}
-			for _, p := range pkgs {
-				if !p.IsDir() {
-					continue
-				}
-				pkgName := scope + "/" + p.Name()
-				if err := collectPkgVersions(pkgName, filepath.Join(scopeDir, p.Name()), add); err != nil {
-					return err
-				}
+			if err := collectScopedRegistryPackages(e.Name(), entryPath, add); err != nil {
+				return err
 			}
 			continue
 		}
-		if err := collectPkgVersions(e.Name(), filepath.Join(regDir, e.Name()), add); err != nil {
+		if err := collectPkgVersions(e.Name(), entryPath, add); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func collectScopedRegistryPackages(scope, scopeDir string, add func(name, version, srcDir string) error) error {
+	pkgs, err := os.ReadDir(scopeDir)
+	if err != nil {
+		return nil
+	}
+	for _, p := range pkgs {
+		if !p.IsDir() {
+			continue
+		}
+		if err := collectPkgVersions(scope+"/"+p.Name(), filepath.Join(scopeDir, p.Name()), add); err != nil {
 			return err
 		}
 	}
@@ -441,26 +486,26 @@ func collectNodeModulesDir(dir string, add func(name, version, srcDir string) er
 		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
+		entryPath := filepath.Join(dir, e.Name())
 		if strings.HasPrefix(e.Name(), "@") {
-			scope := e.Name()
-			subEntries, err := os.ReadDir(filepath.Join(dir, scope))
-			if err != nil {
-				continue
-			}
-			for _, sub := range subEntries {
-				if !sub.IsDir() {
-					continue
-				}
-				pkgDir := filepath.Join(dir, scope, sub.Name())
-				pkgName := scope + "/" + sub.Name()
-				ver := readPkgVersion(pkgDir)
-				_ = add(pkgName, ver, pkgDir)
-			}
+			collectScopedNodeModules(e.Name(), entryPath, add)
 			continue
 		}
-		pkgDir := filepath.Join(dir, e.Name())
-		ver := readPkgVersion(pkgDir)
-		_ = add(e.Name(), ver, pkgDir)
+		_ = add(e.Name(), readPkgVersion(entryPath), entryPath)
+	}
+}
+
+func collectScopedNodeModules(scope, scopeDir string, add func(name, version, srcDir string) error) {
+	subEntries, err := os.ReadDir(scopeDir)
+	if err != nil {
+		return
+	}
+	for _, sub := range subEntries {
+		if !sub.IsDir() {
+			continue
+		}
+		pkgDir := filepath.Join(scopeDir, sub.Name())
+		_ = add(scope+"/"+sub.Name(), readPkgVersion(pkgDir), pkgDir)
 	}
 }
 
@@ -502,13 +547,7 @@ func materializeStore(storeRoot string, instances map[string]*pkgInstance) error
 		return err
 	}
 
-	keys := make([]string, 0, len(instances))
-	for k := range instances {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-
-	// 1. Materialize package files via hardlinks (excluding .deps / node_modules metadata).
+	keys := sortedKeys(instances)
 	for _, k := range keys {
 		inst := instances[k]
 		pkgNM := filepath.Join(storeRoot, inst.storeKey, "node_modules")
@@ -518,44 +557,48 @@ func materializeStore(storeRoot string, instances map[string]*pkgInstance) error
 		}
 	}
 
-	// 2. Wire dependencies, optionalDependencies, and peerDependencies into each package's sibling node_modules.
 	byName := indexByName(instances)
 	for _, k := range keys {
 		inst := instances[k]
 		pkgNM := filepath.Join(storeRoot, inst.storeKey, "node_modules")
-
-		wire := func(depMap map[string]string) error {
-			depNames := make([]string, 0, len(depMap))
-			for d := range depMap {
-				depNames = append(depNames, d)
-			}
-			sort.Strings(depNames)
-			for _, depName := range depNames {
-				if depName == inst.name {
-					continue
-				}
-				depInst := resolveMatchingInstance(byName[depName], depMap[depName])
-				if depInst == nil {
-					continue
-				}
-				if err := linkPackage(pkgNM, depName, depInst.storePath, false); err != nil {
-					return err
-				}
-			}
-			return nil
-		}
-
-		if err := wire(inst.deps); err != nil {
-			return err
-		}
-		if err := wire(inst.optDeps); err != nil {
-			return err
-		}
-		if err := wire(inst.peerDeps); err != nil {
+		if err := wirePackageDeps(inst, pkgNM, byName); err != nil {
 			return err
 		}
 	}
+	return nil
+}
 
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func wirePackageDeps(inst *pkgInstance, pkgNM string, byName map[string][]*pkgInstance) error {
+	for _, depMap := range []map[string]string{inst.deps, inst.optDeps, inst.peerDeps} {
+		if err := wireDepMap(inst.name, depMap, pkgNM, byName); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func wireDepMap(selfName string, depMap map[string]string, pkgNM string, byName map[string][]*pkgInstance) error {
+	for _, depName := range sortedKeys(depMap) {
+		if depName == selfName {
+			continue
+		}
+		depInst := resolveMatchingInstance(byName[depName], depMap[depName])
+		if depInst == nil {
+			continue
+		}
+		if err := linkPackage(pkgNM, depName, depInst.storePath, false); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -585,11 +628,11 @@ func pickInstance(candidates []*pkgInstance, version string) *pkgInstance {
 }
 
 func resolveMatchingInstance(candidates []*pkgInstance, rng string) *pkgInstance {
-	if len(candidates) == 0 {
+	if len(candidates) <= 1 {
+		if len(candidates) == 1 {
+			return candidates[0]
+		}
 		return nil
-	}
-	if len(candidates) == 1 {
-		return candidates[0]
 	}
 	parsedRange, rerr := semver.ParseRange(rng)
 	if rerr != nil {
@@ -599,10 +642,7 @@ func resolveMatchingInstance(candidates []*pkgInstance, rng string) *pkgInstance
 	var bestVer semver.Version
 	for _, c := range candidates {
 		v, err := semver.Parse(c.version)
-		if err != nil {
-			continue
-		}
-		if !parsedRange.Satisfies(v) {
+		if err != nil || !parsedRange.Satisfies(v) {
 			continue
 		}
 		if best == nil || semver.Compare(bestVer, v) < 0 {
@@ -649,36 +689,53 @@ func linkTopLevelPackages(srcNM, dstNM string, overwrite bool) ([]string, error)
 			continue
 		}
 		if strings.HasPrefix(name, "@") {
-			scopeSrc := filepath.Join(srcNM, name)
-			subEntries, err := os.ReadDir(scopeSrc)
+			subAdded, err := linkScopedTopLevelPackages(srcNM, dstNM, name, overwrite)
+			added = append(added, subAdded...)
 			if err != nil {
-				continue
-			}
-			for _, sub := range subEntries {
-				pkgName := name + "/" + sub.Name()
-				target := filepath.Join(scopeSrc, sub.Name())
-				dest := filepath.Join(dstNM, name, sub.Name())
-				if _, lerr := os.Lstat(dest); lerr == nil && !overwrite {
-					continue
-				}
-				if err := linkPackage(dstNM, pkgName, target, overwrite); err != nil {
-					return added, err
-				}
-				added = append(added, dest)
+				return added, err
 			}
 			continue
 		}
-		target := filepath.Join(srcNM, name)
-		dest := filepath.Join(dstNM, name)
-		if _, lerr := os.Lstat(dest); lerr == nil && !overwrite {
-			continue
-		}
-		if err := linkPackage(dstNM, name, target, overwrite); err != nil {
+		dest, linked, err := linkTopLevelEntry(dstNM, name, filepath.Join(srcNM, name), overwrite)
+		if err != nil {
 			return added, err
 		}
-		added = append(added, dest)
+		if linked {
+			added = append(added, dest)
+		}
 	}
 	return added, nil
+}
+
+func linkScopedTopLevelPackages(srcNM, dstNM, scope string, overwrite bool) ([]string, error) {
+	scopeSrc := filepath.Join(srcNM, scope)
+	subEntries, err := os.ReadDir(scopeSrc)
+	if err != nil {
+		return nil, nil
+	}
+	var added []string
+	for _, sub := range subEntries {
+		pkgName := scope + "/" + sub.Name()
+		dest, linked, err := linkTopLevelEntry(dstNM, pkgName, filepath.Join(scopeSrc, sub.Name()), overwrite)
+		if err != nil {
+			return added, err
+		}
+		if linked {
+			added = append(added, dest)
+		}
+	}
+	return added, nil
+}
+
+func linkTopLevelEntry(dstNM, pkgName, target string, overwrite bool) (string, bool, error) {
+	dest := filepath.Join(dstNM, filepath.FromSlash(pkgName))
+	if _, err := os.Lstat(dest); err == nil && !overwrite {
+		return "", false, nil
+	}
+	if err := linkPackage(dstNM, pkgName, target, overwrite); err != nil {
+		return "", false, err
+	}
+	return dest, true, nil
 }
 
 func hardlinkTree(src, dst string) error {
@@ -690,38 +747,49 @@ func hardlinkTree(src, dst string) error {
 		if err != nil {
 			return err
 		}
-		if rel != "." {
-			base := d.Name()
-			if base == ".deps" || base == "node_modules" {
-				if d.IsDir() {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			if !d.IsDir() && (base == "ts_module.json" || base == "ts_npm.json") {
-				return nil
-			}
+		if skip, skipErr := shouldSkipTreeEntry(rel, d); skip {
+			return skipErr
 		}
 		target := filepath.Join(dst, rel)
 		if d.IsDir() {
 			return os.MkdirAll(target, 0755)
 		}
-		if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
-			return err
-		}
-		if _, err := os.Lstat(target); err == nil {
-			return nil
-		}
-		// Resolve symlinks from Please's sandbox before hardlinking.
-		realSrc, err := filepath.EvalSymlinks(path)
-		if err != nil {
-			realSrc = path
-		}
-		if err := os.Link(realSrc, target); err == nil {
-			return nil
-		}
-		return copyFile(realSrc, target)
+		return linkOrCopyFile(path, target)
 	})
+}
+
+func shouldSkipTreeEntry(rel string, d os.DirEntry) (bool, error) {
+	if rel == "." {
+		return false, nil
+	}
+	base := d.Name()
+	if base == ".deps" || base == "node_modules" {
+		if d.IsDir() {
+			return true, filepath.SkipDir
+		}
+		return true, nil
+	}
+	if !d.IsDir() && (base == "ts_module.json" || base == "ts_npm.json") {
+		return true, nil
+	}
+	return false, nil
+}
+
+func linkOrCopyFile(srcPath, target string) error {
+	if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
+		return err
+	}
+	if _, err := os.Lstat(target); err == nil {
+		return nil
+	}
+	realSrc, err := filepath.EvalSymlinks(srcPath)
+	if err != nil {
+		realSrc = srcPath
+	}
+	if err := os.Link(realSrc, target); err == nil {
+		return nil
+	}
+	return copyFile(realSrc, target)
 }
 
 func copyFile(src, dst string) error {
@@ -748,47 +816,50 @@ func buildTsConfigPaths(im *importmap.ImportMap, absWork, configDir string, npmP
 	if im == nil {
 		return paths
 	}
-
 	for k, target := range im.Imports {
-		if k == "" || strings.HasSuffix(k, "/") {
+		if !shouldMapPathKey(k, target, npmPkgs) {
 			continue
 		}
-		if strings.HasPrefix(k, "./") || strings.HasPrefix(k, "../") || strings.HasPrefix(k, "/") {
-			continue
-		}
-		if strings.HasPrefix(target, "npm:") {
-			continue
-		}
-		// Skip bare filenames that importmap.MapModuleFiles registers alongside module names.
-		if !strings.Contains(k, "/") && isSourceFilename(k) {
-			continue
-		}
-		// Let materialized npm packages resolve through node_modules (exports maps, CJS, .d.ts).
-		if isNpmPackageKey(k, npmPkgs) {
-			continue
-		}
-		if k == "vitest" || strings.HasPrefix(k, "vitest/") {
-			continue
-		}
-
-		targetAbs := target
-		if !filepath.IsAbs(targetAbs) {
-			targetAbs = filepath.Join(absWork, target)
-		}
-		targetAbs = filepath.Clean(targetAbs)
-
-		rel, err := filepath.Rel(configDir, targetAbs)
-		if err != nil {
-			rel = targetAbs
-		}
-		rel = filepath.ToSlash(rel)
-		if !strings.HasPrefix(rel, ".") && !strings.HasPrefix(rel, "/") {
-			rel = "./" + rel
-		}
-		paths[k] = []string{rel}
+		paths[k] = []string{toConfigRelPath(target, absWork, configDir)}
 	}
-
 	return paths
+}
+
+func isRelativeOrPrefixKey(k string) bool {
+	if k == "" || strings.HasSuffix(k, "/") {
+		return true
+	}
+	return strings.HasPrefix(k, "./") || strings.HasPrefix(k, "../") || strings.HasPrefix(k, "/")
+}
+
+func shouldMapPathKey(k, target string, npmPkgs map[string]string) bool {
+	if isRelativeOrPrefixKey(k) || strings.HasPrefix(target, "npm:") {
+		return false
+	}
+	if !strings.Contains(k, "/") && isSourceFilename(k) {
+		return false
+	}
+	if isNpmPackageKey(k, npmPkgs) {
+		return false
+	}
+	return k != "vitest" && !strings.HasPrefix(k, "vitest/")
+}
+
+func toConfigRelPath(target, absWork, configDir string) string {
+	targetAbs := target
+	if !filepath.IsAbs(targetAbs) {
+		targetAbs = filepath.Join(absWork, target)
+	}
+	targetAbs = filepath.Clean(targetAbs)
+	rel, err := filepath.Rel(configDir, targetAbs)
+	if err != nil {
+		rel = targetAbs
+	}
+	rel = filepath.ToSlash(rel)
+	if !strings.HasPrefix(rel, ".") && !strings.HasPrefix(rel, "/") {
+		return "./" + rel
+	}
+	return rel
 }
 
 func isSourceFilename(k string) bool {
@@ -837,19 +908,7 @@ func writeTsConfig(path string, paths map[string][]string, files []string, hasBu
 		absWork, _ := filepath.Abs(workDir)
 		relFiles := make([]string, 0, len(files))
 		for _, f := range files {
-			absF := f
-			if !filepath.IsAbs(absF) {
-				absF = filepath.Join(absWork, f)
-			}
-			rel, err := filepath.Rel(configDir, absF)
-			if err != nil {
-				rel = f
-			}
-			rel = filepath.ToSlash(rel)
-			if !strings.HasPrefix(rel, ".") && !strings.HasPrefix(rel, "/") {
-				rel = "./" + rel
-			}
-			relFiles = append(relFiles, rel)
+			relFiles = append(relFiles, toConfigRelPath(f, absWork, configDir))
 		}
 		cfg["files"] = relFiles
 	}

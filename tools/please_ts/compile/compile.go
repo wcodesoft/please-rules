@@ -93,58 +93,13 @@ func emitOutput(opts Options, im *importmap.ImportMap) error {
 		return err
 	}
 
-	var files []string
-	// Copy source files into outDir preserving structure
-	for _, src := range opts.Srcs {
-		destPath := filepath.Join(outDir, filepath.Base(src))
-		if err := copyFile(src, destPath); err != nil {
-			return fmt.Errorf("failed copying source %s to %s: %w", src, destPath, err)
-		}
-		files = append(files, filepath.Base(src))
-	}
-
-	// Determine entry point
-	entryFile := ""
-	if len(opts.Srcs) > 0 {
-		cleanName := filepath.Base(opts.ModuleName)
-		if strings.HasPrefix(cleanName, "@") {
-			cleanName = strings.TrimPrefix(cleanName, "@")
-		}
-		for _, s := range opts.Srcs {
-			b := filepath.Base(s)
-			if b == cleanName+".ts" || b == cleanName+".tsx" || b == "index.ts" || b == "mod.ts" {
-				entryFile = b
-				break
-			}
-		}
-		if entryFile == "" {
-			entryFile = filepath.Base(opts.Srcs[0])
-		}
-	}
-
-	// Write ts_metadata.json
-	var imports map[string]string
-	if im != nil {
-		imports = im.Imports
-	}
-	sourcePath := ""
-	if len(opts.Srcs) > 0 {
-		sourcePath = filepath.ToSlash(filepath.Dir(opts.Srcs[0]))
-	}
-	meta := importmap.ModuleMetadata{
-		Name:       opts.ModuleName,
-		Entry:      entryFile,
-		Imports:    imports,
-		Files:      files,
-		SourcePath: sourcePath,
-	}
-
-	metaData, err := json.MarshalIndent(meta, "", "  ")
+	files, err := copySourcesToOut(opts.Srcs, outDir)
 	if err != nil {
 		return err
 	}
 
-	if err := os.WriteFile(filepath.Join(outDir, "ts_metadata.json"), metaData, 0644); err != nil {
+	meta := buildModuleMetadata(opts, im, files)
+	if err := writeMetadataFile(filepath.Join(outDir, "ts_metadata.json"), meta); err != nil {
 		return err
 	}
 	if opts.EmbedDeps {
@@ -153,67 +108,139 @@ func emitOutput(opts Options, im *importmap.ImportMap) error {
 	return nil
 }
 
-// embedDependencies copies every module found under root (outside outDir) into outDir, keeping
-// its path relative to root. The metadata of a library names its dependencies by those
-// build-output paths, and the importmap loader resolves a path that does not exist in the working
-// directory against the directories above the library, so the dependencies only have to be
-// somewhere in the output.
-//
-// Each module is copied once. The output of a library already embeds its own dependencies, but
-// they are also in root as modules of their own, so a library is copied shallowly (its own files
-// and metadata) and a module nested inside another one is skipped; copying whole outputs would
-// repeat every module once per path that reaches it, doubling the size at each level of the graph.
-// An npm module is copied whole: its .deps directory holds the packages it needs.
+func copySourcesToOut(srcs []string, outDir string) ([]string, error) {
+	files := make([]string, 0, len(srcs))
+	for _, src := range srcs {
+		base := filepath.Base(src)
+		destPath := filepath.Join(outDir, base)
+		if err := copyFile(src, destPath); err != nil {
+			return nil, fmt.Errorf("failed copying source %s to %s: %w", src, destPath, err)
+		}
+		files = append(files, base)
+	}
+	return files, nil
+}
+
+func pickEntryFile(moduleName string, srcs []string) string {
+	if len(srcs) == 0 {
+		return ""
+	}
+	cleanName := strings.TrimPrefix(filepath.Base(moduleName), "@")
+	for _, s := range srcs {
+		b := filepath.Base(s)
+		if isPreferredEntry(b, cleanName) {
+			return b
+		}
+	}
+	return filepath.Base(srcs[0])
+}
+
+func isPreferredEntry(base, cleanName string) bool {
+	return base == cleanName+".ts" || base == cleanName+".tsx" || base == "index.ts" || base == "mod.ts"
+}
+
+func buildModuleMetadata(opts Options, im *importmap.ImportMap, files []string) importmap.ModuleMetadata {
+	var imports map[string]string
+	if im != nil {
+		imports = im.Imports
+	}
+	sourcePath := ""
+	if len(opts.Srcs) > 0 {
+		sourcePath = filepath.ToSlash(filepath.Dir(opts.Srcs[0]))
+	}
+	return importmap.ModuleMetadata{
+		Name:       opts.ModuleName,
+		Entry:      pickEntryFile(opts.ModuleName, opts.Srcs),
+		Imports:    imports,
+		Files:      files,
+		SourcePath: sourcePath,
+	}
+}
+
+func writeMetadataFile(path string, meta importmap.ModuleMetadata) error {
+	metaData, err := json.MarshalIndent(meta, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, metaData, 0644)
+}
+
 func embedDependencies(root, outDir string) error {
 	absOut, err := filepath.Abs(outDir)
 	if err != nil {
 		return err
 	}
 
-	var moduleDirs []string
-	err = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		abs, absErr := filepath.Abs(path)
-		if absErr != nil {
-			return nil
-		}
-		if d.IsDir() && (abs == absOut || d.Name() == "node_modules") {
-			return filepath.SkipDir
-		}
-		if !d.IsDir() && (d.Name() == "ts_metadata.json" || d.Name() == "ts_module.json" || d.Name() == "ts_npm.json") {
-			moduleDirs = append(moduleDirs, filepath.Dir(path))
-		}
-		return nil
-	})
+	moduleDirs, err := collectEmbeddableModules(root, absOut)
 	if err != nil {
 		return err
 	}
 
-	sort.Strings(moduleDirs)
+	for _, dir := range filterOutermostDirs(moduleDirs) {
+		if err := embedSingleModule(root, outDir, dir); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func collectEmbeddableModules(root, absOut string) ([]string, error) {
+	var moduleDirs []string
+	err := filepath.WalkDir(root, func(path string, d os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return nil
+		}
+		if shouldSkipEmbedDir(path, absOut, d) {
+			return filepath.SkipDir
+		}
+		if !d.IsDir() && isModuleMarkerFile(d.Name()) {
+			moduleDirs = append(moduleDirs, filepath.Dir(path))
+		}
+		return nil
+	})
+	return moduleDirs, err
+}
+
+func shouldSkipEmbedDir(path, absOut string, d os.DirEntry) bool {
+	if !d.IsDir() {
+		return false
+	}
+	if d.Name() == "node_modules" {
+		return true
+	}
+	abs, err := filepath.Abs(path)
+	return err == nil && abs == absOut
+}
+
+func isModuleMarkerFile(name string) bool {
+	return name == "ts_metadata.json" || name == "ts_module.json" || name == "ts_npm.json"
+}
+
+func filterOutermostDirs(dirs []string) []string {
+	sort.Strings(dirs)
 	var outermost []string
-	for _, dir := range moduleDirs {
+	for _, dir := range dirs {
 		if n := len(outermost); n > 0 && strings.HasPrefix(dir+string(filepath.Separator), outermost[n-1]+string(filepath.Separator)) {
 			continue
 		}
 		outermost = append(outermost, dir)
 	}
+	return outermost
+}
 
-	for _, dir := range outermost {
-		rel, err := filepath.Rel(root, dir)
-		if err != nil {
-			return err
-		}
-		dst := filepath.Join(outDir, rel)
-		if _, err := os.Stat(filepath.Join(dir, "ts_metadata.json")); err == nil {
-			err = copyLibraryFiles(dir, dst)
-		} else {
-			err = copyTree(dir, dst)
-		}
-		if err != nil {
-			return fmt.Errorf("failed embedding dependency %s: %w", dir, err)
-		}
+func embedSingleModule(root, outDir, dir string) error {
+	rel, err := filepath.Rel(root, dir)
+	if err != nil {
+		return err
+	}
+	dst := filepath.Join(outDir, rel)
+	if _, err := os.Stat(filepath.Join(dir, "ts_metadata.json")); err == nil {
+		err = copyLibraryFiles(dir, dst)
+	} else {
+		err = copyTree(dir, dst)
+	}
+	if err != nil {
+		return fmt.Errorf("failed embedding dependency %s: %w", dir, err)
 	}
 	return nil
 }

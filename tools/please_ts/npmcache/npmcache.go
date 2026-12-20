@@ -76,40 +76,47 @@ func Discover(root string) []string {
 	return dirs
 }
 
-// Merge copies the npm cache content of every slice into denoDir (a DENO_DIR). Files
-// that already exist are kept, except registry.json, whose versions are unioned so that
-// two slices holding different versions of one package both stay resolvable.
-func Merge(slices []string, denoDir string) error {
+// Merge copies the npm slice content of every slice into dstDir. Files that already exist are
+// kept, except registry.json, whose versions are unioned so that two slices holding different
+// versions of one package both stay resolvable.
+func Merge(slices []string, dstDir string) error {
 	for _, slice := range slices {
-		src := filepath.Join(slice, "npm")
-		if _, err := os.Stat(src); err != nil {
-			continue
-		}
-		err := filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			rel, err := filepath.Rel(slice, path)
-			if err != nil {
-				return err
-			}
-			dst := filepath.Join(denoDir, rel)
-			if d.IsDir() {
-				return os.MkdirAll(dst, 0755)
-			}
-			if _, err := os.Stat(dst); err == nil {
-				if d.Name() == "registry.json" && strings.Contains(filepath.ToSlash(dst), registryDir) {
-					return mergePackument(path, dst)
-				}
-				return nil
-			}
-			return copyFile(path, dst)
-		})
-		if err != nil {
+		if err := mergeSlice(slice, dstDir); err != nil {
 			return fmt.Errorf("merging npm slice %s: %w", slice, err)
 		}
 	}
 	return nil
+}
+
+func mergeSlice(slice, dstDir string) error {
+	src := filepath.Join(slice, "npm")
+	if _, err := os.Stat(src); err != nil {
+		return nil
+	}
+	return filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		return mergeSliceEntry(slice, dstDir, path, d)
+	})
+}
+
+func mergeSliceEntry(slice, dstDir, path string, d fs.DirEntry) error {
+	rel, err := filepath.Rel(slice, path)
+	if err != nil {
+		return err
+	}
+	dst := filepath.Join(dstDir, rel)
+	if d.IsDir() {
+		return os.MkdirAll(dst, 0755)
+	}
+	if _, err := os.Stat(dst); err == nil {
+		if d.Name() == "registry.json" && strings.Contains(filepath.ToSlash(dst), registryDir) {
+			return mergePackument(path, dst)
+		}
+		return nil
+	}
+	return copyFile(path, dst)
 }
 
 // CachedVersion returns the version of a package that the Deno cache at denoDir holds, or ""

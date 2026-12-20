@@ -132,8 +132,8 @@ ts_test(
     ],
 )
 
-# Bundling and compiling with npm packages: Deno resolves them from the cache slices (no network,
-# no node_modules), and `deno bundle` runs the pinned esbuild.
+# Bundling and compiling with npm packages: `bun build` and `bun build --compile --trim` resolve
+# them offline from the isolated sandbox `node_modules/.please/` store.
 ts_bundle(
     name = "highlight_bundle",
     srcs = ["highlight_main.ts"],
@@ -198,7 +198,7 @@ gentest(
         'grep -q "StreamLanguage" $DATA_MODES',
         'grep -q "StreamLanguage" $DATA_MODES_AUTO',
         # the compiled program carries highlight.js and runs without any cache or network
-        'out=$(DENO_DIR=/nonexistent $DATA_APP)',
+        'out=$(HOME=/nonexistent $DATA_APP)',
         'echo "$out" | grep -q "hljs-keyword"',
     ]),
 )
@@ -213,8 +213,7 @@ ts_browser_test(
     ],
 )
 
-# Vitest imports the npm packages natively (Deno resolves them from the merged cache) instead of
-# trying to resolve them itself.
+# Vitest runs on Bun and resolves npm packages offline from the sandbox `node_modules/.please/` store.
 ts_test(
     name = "highlight_vitest_test",
     srcs = ["highlight_vitest_test.ts"],
