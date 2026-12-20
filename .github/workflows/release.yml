@@ -37,6 +37,7 @@ jobs:
   validate:
     name: Pre-Release Testing & Smoke Verification
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
       language: ${{ steps.meta.outputs.language }}
@@ -215,6 +216,7 @@ jobs:
     needs: validate
     if: needs.validate.outputs.skip != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: true
       matrix:
@@ -262,6 +264,7 @@ jobs:
     needs: [validate, build]
     if: needs.validate.outputs.skip != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
