@@ -44,7 +44,7 @@ plugin_repo(
     name = "ts",
     owner = "wcodesoft",
     plugin = "please-rules",
-    revision = "ts-v1.0.0",  # or revision = "ts"
+    revision = "ts-v1.1.0",  # or revision = "ts"
 )
 ```
 
