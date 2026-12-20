@@ -10,6 +10,7 @@ jobs:
   guard:
     name: Gitflow Branch Guard
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     if: github.event_name == 'pull_request' && github.base_ref == 'main'
     steps:
       - name: Checkout repository
@@ -43,6 +44,7 @@ jobs:
   fmt:
     name: Code & Docs Formatting
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
@@ -53,6 +55,7 @@ jobs:
   test:
     name: Please Build & Test
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
