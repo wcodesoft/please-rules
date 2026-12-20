@@ -231,12 +231,7 @@ def esbuild_toolchain(
         target_platform: str = "",
         labels: list = None,
         visibility: list = None):
-    """Provides the pinned esbuild binary that `deno bundle` runs to bundle npm packages.
-
-    Deno downloads its own esbuild when it does not find one in its cache. Bundling puts this
-    one there, taken from a hash-pinned download, so that nothing is fetched while building.
-    The version must be the one the Deno version in use expects (see DEFAULT_ESBUILD_VERSION).
-    """
+    """Provides the pinned esbuild binary used by `css_bundle` for CSS minification."""
     plat = target_platform or f"{CONFIG.OS}_{CONFIG.ARCH}"
     esbuild_info = ESBUILD_PLATFORM_MAP.get(plat, ESBUILD_PLATFORM_MAP["linux_amd64"])
 
@@ -364,14 +359,12 @@ def ts_npm_module(
         registry: str = "",
         visibility: list = None,
         labels: list = None):
-    """Provides one npm package to Deno's own npm resolution, hermetically and offline once built.
+    """Provides an npm package and its dependency closure offline for Bun, tsc, and Vitest.
 
     The tarball is pinned by `hashes` (sha256, checked by Please). The build step extracts it
-    into a slice of a Deno npm cache; targets that depend on it get the slices merged into
-    their DENO_DIR and import the package through an `npm:` specifier. Deno then resolves
-    `exports`, CommonJS and subpaths itself: there is no node_modules directory and no
-    lockfile, and a package that Deno cannot resolve from the cache fails the build rather
-    than reaching for the network.
+    into an npm package slice; downstream targets materialize an isolated, sandbox-local
+    `node_modules/.please/` store from the slices so `tsc`, `bun build`, `bun build --compile`,
+    and Vitest resolve `exports`, CommonJS, subpaths, and types offline with `--no-install`.
 
     Dependencies are handled in one of two ways:
 
@@ -429,7 +422,7 @@ def ts_npm_module(
         tools = tools,
         visibility = visibility or ["PUBLIC"],
         labels = labels or ["ts", "module", "npm", "npm_cache"],
-        building_description = f"Building Deno npm cache slice for {pkg}@{version}...",
+        building_description = f"Building npm package slice for {pkg}@{version}...",
     )
 
 def ts_library(

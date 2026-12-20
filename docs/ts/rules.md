@@ -341,7 +341,7 @@ esbuild_toolchain(
 | Argument          | Type  | Default       | Description                                                        |
 | :---------------- | :---- | :------------ | :----------------------------------------------------------------- |
 | `name`            | `str` | `"toolchain"` | Target name.                                                       |
-| `version`         | `str` | `"0.25.5"`    | esbuild version; must be the one the Deno version uses.            |
+| `version`         | `str` | `"0.25.5"`    | esbuild version used by `css_bundle`.                              |
 | `esbuild_url`     | `str` | `""`          | Override the download URL (the `@esbuild/<platform>` npm tarball). |
 | `esbuild_hash`    | `str` | `""`          | sha256 of that download.                                           |
 | `target_platform` | `str` | `""`          | Platform (defaults to the host).                                   |
