@@ -145,14 +145,17 @@ ts_binary(
 
 ### Arguments
 
-| Argument | Type   | Default    | Description                                                                                             |
-| :------- | :----- | :--------- | :------------------------------------------------------------------------------------------------------ |
-| `name`   | `str`  | (required) | Target name.                                                                                            |
-| `main`   | `str`  | (required) | Entrypoint source file.                                                                                 |
-| `srcs`   | `list` | `[]`       | Additional source files.                                                                                |
-| `deps`   | `list` | `[]`       | Dependent libraries.                                                                                    |
-| `trim`   | `bool` | `True`     | Passes `--trim` to strip unused Bun and Node runtime APIs (set `False` if loaded through dynamic code). |
-| `flags`  | `list` | `[]`       | Additional flags passed to `bun build --compile`.                                                       |
+| Argument    | Type   | Default    | Description                                                                                             |
+| :---------- | :----- | :--------- | :------------------------------------------------------------------------------------------------------ |
+| `name`      | `str`  | (required) | Target name.                                                                                            |
+| `main`      | `str`  | (required) | Entrypoint source file.                                                                                 |
+| `srcs`      | `list` | `[]`       | Additional source files.                                                                                |
+| `deps`      | `list` | `[]`       | Dependent libraries.                                                                                    |
+| `trim`      | `bool` | `True`     | Passes `--trim` to strip unused Bun and Node runtime APIs (set `False` if loaded through dynamic code). |
+| `dev`       | `bool` | `False`    | Emits a runnable companion `:<name>_dev` target (`plz run //pkg:<name>_dev`) with `bun --hot`.          |
+| `dev_port`  | `int`  | `0`        | Optional default `--port` passed to Bun when running `:<name>_dev`.                                     |
+| `dev_flags` | `list` | `[]`       | Additional flags passed to `bun --hot` when running `:<name>_dev`.                                      |
+| `flags`     | `list` | `[]`       | Additional flags passed to `bun build --compile`.                                                       |
 
 ---
 
@@ -168,21 +171,27 @@ ts_bundle(
     deps = [":components"],
     format = "esm",
     minify = True,
+    dev = True,
+    dev_html = "index.html",
 )
 ```
 
 ### Arguments
 
-| Argument    | Type   | Default    | Description                                                                  |
-| :---------- | :----- | :--------- | :--------------------------------------------------------------------------- |
-| `name`      | `str`  | (required) | Target name.                                                                 |
-| `main`      | `str`  | (required) | Entrypoint source file.                                                      |
-| `out`       | `str`  | `""`       | Output bundle path (defaults to `<name>.bundle.js`).                         |
-| `format`    | `str`  | `"esm"`    | Bundle format (`"esm"`, `"iife"`, or `"cjs"`).                               |
-| `target`    | `str`  | `""`       | Bundle target (`"browser"`, `"bun"`, or `"node"`; defaults to browser/iife). |
-| `minify`    | `bool` | `False`    | Whether to minify bundled output.                                            |
-| `sourcemap` | `bool` | `False`    | Whether to generate source maps.                                             |
-| `flags`     | `list` | `[]`       | Additional flags passed to `bun build`.                                      |
+| Argument    | Type   | Default    | Description                                                                                                          |
+| :---------- | :----- | :--------- | :------------------------------------------------------------------------------------------------------------------- |
+| `name`      | `str`  | (required) | Target name.                                                                                                         |
+| `main`      | `str`  | (required) | Entrypoint source file.                                                                                              |
+| `out`       | `str`  | `""`       | Output bundle path (defaults to `<name>.bundle.js`).                                                                 |
+| `format`    | `str`  | `"esm"`    | Bundle format (`"esm"`, `"iife"`, or `"cjs"`).                                                                       |
+| `target`    | `str`  | `""`       | Bundle target (`"browser"`, `"bun"`, or `"node"`; defaults to browser/iife).                                         |
+| `minify`    | `bool` | `False`    | Whether to minify bundled output.                                                                                    |
+| `sourcemap` | `bool` | `False`    | Whether to generate source maps.                                                                                     |
+| `dev`       | `bool` | `False`    | Emits a runnable companion `:<name>_dev` target (`plz run //pkg:<name>_dev`) serving Bun's HTML dev server with HMR. |
+| `dev_html`  | `str`  | `""`       | Live workspace HTML entrypoint for `:<name>_dev` (implies `dev = True`; auto-generates an HTML shell if omitted).    |
+| `dev_port`  | `int`  | `0`        | Optional default `--port` for the dev server (override at runtime with `plz run //pkg:<name>_dev -- --port=4000`).   |
+| `dev_flags` | `list` | `[]`       | Additional flags passed to Bun when running `:<name>_dev`.                                                           |
+| `flags`     | `list` | `[]`       | Additional flags passed to `bun build`.                                                                              |
 
 ---
 

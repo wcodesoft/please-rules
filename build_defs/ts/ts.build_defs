@@ -426,6 +426,97 @@ def ts_library(
         building_description = f"Compiling TypeScript library {name}...",
     )
 
+def _ts_dev_target(
+        name: str,
+        mode: str,
+        main: str,
+        srcs: list,
+        deps: list,
+        module_name: str = "",
+        html: str = "",
+        port: int = 0,
+        flags: list = None,
+        visibility: list = None,
+        labels: list = None):
+    """Creates a runnable companion `:<name>_dev` target with Bun hot reload / HMR."""
+    pkg = package_name()
+    resolved_main = f"{pkg}/{main}" if not main.startswith(pkg) and not main.startswith("/") else main
+    resolved_html = ""
+    env_srcs = srcs + []
+    if html:
+        resolved_html = f"{pkg}/{html}" if not html.startswith(pkg) and not html.startswith("/") else html
+        if html not in env_srcs:
+            env_srcs = env_srcs + [html]
+
+    env_name = f"_{name}#dev_env"
+    env_tools = {"TOOL": [_ts_tool()]}
+    flags_joined = " ".join(flags) if flags else ""
+    flags_str = f"--flags '{flags_joined}'" if flags else ""
+    prepare_args = [
+        '--out "$OUT"',
+        f'--mode "{mode}"',
+        f'--main "{resolved_main}"',
+        f'--html "{resolved_html}"' if resolved_html else "",
+        f'--port "{port}"' if port else "",
+        '--srcs "${SRCS:-}"',
+        '--deps "${DEPS:-}"',
+        f'--module-name "{module_name}"' if module_name else "",
+        flags_str,
+    ]
+    prepare_cmd = _join_cmd("$TOOLS_TOOL dev prepare", prepare_args)
+
+    build_rule(
+        name = env_name,
+        srcs = env_srcs,
+        deps = deps,
+        outs = [f"{name}_dev_env"],
+        cmd = prepare_cmd,
+        needs_transitive_deps = True,
+        tools = env_tools,
+        labels = ["ts", "dev"],
+        building_description = f"Preparing TypeScript dev environment for {name}...",
+    )
+
+    ts_tool = _ts_tool()
+    bun_tool = CONFIG.TS.BUN_TOOL
+    bun_is_target = bool(bun_tool and bun_tool != "bun" and (bun_tool.startswith("//") or bun_tool.startswith("///") or bun_tool.startswith(":")))
+
+    launcher_tools = {"TOOL": [ts_tool]}
+    launcher_data = [f":{env_name}", ts_tool]
+    if bun_is_target:
+        launcher_tools["BUN"] = [bun_tool]
+        launcher_data.append(bun_tool)
+        bun_launcher_arg = f'--bun "$(out_exe {bun_tool})"'
+    elif bun_tool and bun_tool != "bun":
+        bun_launcher_arg = f"--bun '{bun_tool}'"
+    else:
+        bun_launcher_arg = '--bun "bun"'
+
+    launcher_args = [
+        '--out "$OUT"',
+        f'--env "$(out_location :{env_name})"',
+        f'--tool "$(out_exe {ts_tool})"',
+        bun_launcher_arg,
+    ]
+    launcher_cmd = _join_cmd("$TOOLS_TOOL dev launcher", launcher_args)
+
+    dev_labels = (labels + []) if labels else ["ts"]
+    if "dev" not in dev_labels:
+        dev_labels = dev_labels + ["dev"]
+
+    return build_rule(
+        name = f"{name}_dev",
+        deps = [f":{env_name}"],
+        data = launcher_data,
+        outs = [f"{name}_dev"],
+        cmd = launcher_cmd,
+        binary = True,
+        tools = launcher_tools,
+        visibility = visibility,
+        labels = dev_labels,
+        building_description = f"Building TypeScript dev launcher {name}_dev...",
+    )
+
 def ts_binary(
         name: str,
         main: str,
@@ -433,10 +524,17 @@ def ts_binary(
         deps: list = None,
         module_name: str = "",
         trim: bool = True,
+        dev: bool = False,
+        dev_port: int = 0,
+        dev_flags: list = None,
         flags: list = None,
         visibility: list = None,
         labels: list = None):
-    """Compiles a TypeScript program into a standalone native executable via `bun build --compile`."""
+    """Compiles a TypeScript program into a standalone native executable via `bun build --compile`.
+
+    When `dev = True`, also registers a runnable companion `:<name>_dev` target
+    (`plz run //pkg:<name>_dev`) that runs the live workspace entrypoint with `bun --hot`.
+    """
     srcs = srcs or []
     deps = deps or []
     flags = flags or []
@@ -465,7 +563,7 @@ def ts_binary(
     ]
     cmd = _join_cmd("$TOOLS_TOOL binary", compile_args)
 
-    return build_rule(
+    rule = build_rule(
         name = name,
         srcs = srcs,
         deps = deps,
@@ -478,6 +576,20 @@ def ts_binary(
         labels = labels or ["ts", "bin"],
         building_description = f"Compiling TypeScript binary {name}...",
     )
+    if dev:
+        _ts_dev_target(
+            name = name,
+            mode = "binary",
+            main = main,
+            srcs = srcs,
+            deps = deps,
+            module_name = resolved_module,
+            port = dev_port,
+            flags = dev_flags,
+            visibility = visibility,
+            labels = labels or ["ts", "bin"],
+        )
+    return rule
 
 def ts_bundle(
         name: str,
@@ -490,10 +602,18 @@ def ts_bundle(
         target: str = "",
         minify: bool = False,
         sourcemap: bool = False,
+        dev: bool = False,
+        dev_html: str = "",
+        dev_port: int = 0,
+        dev_flags: list = None,
         flags: list = None,
         visibility: list = None,
         labels: list = None):
-    """Bundles TypeScript / JavaScript sources into a single distribution asset via `bun build`."""
+    """Bundles TypeScript / JavaScript sources into a single distribution asset via `bun build`.
+
+    When `dev = True` or `dev_html` is set, also registers a runnable companion `:<name>_dev`
+    target (`plz run //pkg:<name>_dev`) that runs Bun's HTML dev server with live HMR.
+    """
     srcs = srcs or []
     deps = deps or []
     flags = flags or []
@@ -526,7 +646,7 @@ def ts_bundle(
     ]
     cmd = _join_cmd("$TOOLS_TOOL bundle", bundle_args)
 
-    return build_rule(
+    rule = build_rule(
         name = name,
         srcs = srcs,
         deps = deps,
@@ -538,6 +658,21 @@ def ts_bundle(
         labels = labels or ["ts", "bundle"],
         building_description = f"Bundling TypeScript asset {name}...",
     )
+    if dev or dev_html:
+        _ts_dev_target(
+            name = name,
+            mode = "bundle",
+            main = main,
+            srcs = srcs,
+            deps = deps,
+            module_name = resolved_module,
+            html = dev_html,
+            port = dev_port,
+            flags = dev_flags,
+            visibility = visibility,
+            labels = labels or ["ts", "bundle"],
+        )
+    return rule
 
 def css_library(
         name: str,
