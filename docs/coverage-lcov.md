@@ -61,7 +61,7 @@ Lines without a `DA` record are not executable. Summary records (`LF`, `LH`,
 
 | Rule set                     | Line counts          | Functions                                            | Branches                                                                                     |
 | :--------------------------- | :------------------- | :--------------------------------------------------- | :------------------------------------------------------------------------------------------- |
-| ts (Deno, Vitest)            | real counts          | `FN`/`FNDA`                                          | real `BRDA` from V8 coverage                                                                 |
+| ts (Vitest on Bun)           | real counts          | `FN`/`FNDA`                                          | real `BRDA` from V8 coverage                                                                 |
 | kotlin                       | 0 or 1               | one per method, `<pkg>.<Class>.<method><descriptor>` | per line counts of arms that ran and did not; arms are anonymous (JaCoCo does not say which) |
 | rust                         | real counts          | `FN`/`FNDA`, v0-mangled names (`_R...`)              | synthesized for partly executed lines (see below)                                            |
 | swift                        | real counts          | `FN`/`FNDA`, Swift-mangled names, closures separate  | synthesized for partly executed lines (see below)                                            |
@@ -77,8 +77,8 @@ separate lines shows up as an uncovered line, not as a partial one, and lines
 whose sub-line regions all ran carry no `BRDA` record.
 
 **Do not compare branch arm numbers across tools.** Two tools number the arms of
-the same branch point differently (the Deno and Vitest runners do). Merge
-records of the same file only when they come from the same tool.
+the same branch point differently. Merge records of the same file only when they
+come from the same tool.
 
 ---
 
