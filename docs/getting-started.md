@@ -39,12 +39,12 @@ plugin_repo(
     revision = "swift-v0.1.1",  # or revision = "swift"
 )
 
-# TypeScript / Deno plugin
+# TypeScript plugin
 plugin_repo(
     name = "ts",
     owner = "wcodesoft",
     plugin = "please-rules",
-    revision = "ts-v0.1.2",  # or revision = "ts"
+    revision = "ts-v1.0.0",  # or revision = "ts"
 )
 ```
 
@@ -82,12 +82,13 @@ Target = //plugins:swift
 SwiftcTool = ///swift//tools/swift_toolchain:toolchain|swiftc
 ```
 
-### TypeScript / Deno
+### TypeScript
 
 ```ini
 [Plugin "ts"]
 Target = //plugins:ts
-DenoTool = ///ts//tools/ts_toolchain:toolchain|deno
+BunTool = ///ts//tools/ts_toolchain:toolchain|bun
+TscTool = ///ts//tools/ts_toolchain:toolchain|tsc
 ```
 
 ---
