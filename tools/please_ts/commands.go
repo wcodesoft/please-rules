@@ -11,6 +11,7 @@ import (
 	"tools/please_ts/bundle"
 	"tools/please_ts/compile"
 	"tools/please_ts/css"
+	"tools/please_ts/dev"
 	"tools/please_ts/testrunner"
 	"tools/please_ts/unpack"
 )
@@ -301,6 +302,99 @@ func handleUnpack(args []string) error {
 	return unpack.Run(opts)
 }
 
+func handleDev(args []string) error {
+	if len(args) < 1 {
+		return fmt.Errorf("expected subcommand for 'please_ts dev': 'prepare', 'launcher', or 'run'")
+	}
+	switch args[0] {
+	case "prepare":
+		return handleDevPrepare(args[1:])
+	case "launcher":
+		return handleDevLauncher(args[1:])
+	case "run":
+		return handleDevRun(args[1:])
+	default:
+		return fmt.Errorf("unknown 'please_ts dev' subcommand %q: expected 'prepare', 'launcher', or 'run'", args[0])
+	}
+}
+
+func handleDevPrepare(args []string) error {
+	cmd := flag.NewFlagSet("dev prepare", flag.ContinueOnError)
+	out := cmd.String("out", "", "Output directory for the prepared dev environment")
+	mode := cmd.String("mode", dev.ModeBinary, "Dev mode ('binary' or 'bundle')")
+	main := cmd.String("main", "", "Main TypeScript entry point")
+	html := cmd.String("html", "", "Optional HTML entry point for bundle dev mode")
+	port := cmd.Int("port", 0, "Optional default dev server port")
+	srcsFlag := cmd.String("srcs", "", "Comma-separated sources")
+	depsFlag := cmd.String("deps", "", "Comma-separated dependency paths")
+	moduleName := cmd.String("module-name", "", "Module name alias")
+	flags := cmd.String("flags", "", "Additional bun flags")
+
+	if err := cmd.Parse(args); err != nil {
+		return err
+	}
+
+	srcs := compile.ExpandCommaSeparated([]string{*srcsFlag})
+	srcs = append(srcs, cmd.Args()...)
+	deps := compile.ExpandCommaSeparated([]string{*depsFlag})
+
+	var extraFlags []string
+	if *flags != "" {
+		extraFlags = strings.Fields(*flags)
+	}
+
+	return dev.Prepare(dev.PrepareOptions{
+		Out:        *out,
+		Mode:       *mode,
+		Main:       *main,
+		HTML:       *html,
+		Port:       *port,
+		Srcs:       srcs,
+		Deps:       deps,
+		ModuleName: *moduleName,
+		Flags:      extraFlags,
+	})
+}
+
+func handleDevLauncher(args []string) error {
+	cmd := flag.NewFlagSet("dev launcher", flag.ContinueOnError)
+	out := cmd.String("out", "", "Output launcher script path")
+	envDir := cmd.String("env", "", "Repo-relative path to prepared dev env directory")
+	tool := cmd.String("tool", "", "Repo-relative path to please_ts binary")
+	bun := cmd.String("bun", "bun", "Path to bun binary")
+
+	if err := cmd.Parse(args); err != nil {
+		return err
+	}
+
+	return dev.WriteLauncher(dev.LauncherOptions{
+		Out:      *out,
+		EnvDir:   *envDir,
+		ToolPath: *tool,
+		BunPath:  *bun,
+	})
+}
+
+func handleDevRun(args []string) error {
+	cmd := flag.NewFlagSet("dev run", flag.ContinueOnError)
+	envDir := cmd.String("env", "", "Path to prepared dev env directory")
+	bun := cmd.String("bun", "bun", "Path to bun binary")
+	root := cmd.String("root", "", "Workspace root directory")
+	port := cmd.Int("port", 0, "Optional port override")
+
+	if err := cmd.Parse(args); err != nil {
+		return err
+	}
+
+	return dev.Run(dev.RunOptions{
+		EnvDir: *envDir,
+		Bun:    *bun,
+		Root:   *root,
+		Port:   *port,
+		Args:   cmd.Args(),
+	})
+}
+
 func printUsage(w io.Writer) {
 	fmt.Fprintf(w, "please_ts - Orchestrator tool for Please TypeScript (Bun + tsc) rules\n\n")
 	fmt.Fprintf(w, "Usage:\n")
@@ -308,6 +402,7 @@ func printUsage(w io.Writer) {
 	fmt.Fprintf(w, "  please_ts bundle [options]\n")
 	fmt.Fprintf(w, "  please_ts css compile|bundle [options]\n")
 	fmt.Fprintf(w, "  please_ts binary [options]\n")
+	fmt.Fprintf(w, "  please_ts dev prepare|launcher|run [options]\n")
 	fmt.Fprintf(w, "  please_ts testrunner [options] [-- sources...]\n")
 	fmt.Fprintf(w, "  please_ts unpack [options]\n")
 }
@@ -327,6 +422,8 @@ func runCommand(args []string) error {
 		return handleCSS(args[1:])
 	case "binary":
 		return handleBinary(args[1:])
+	case "dev":
+		return handleDev(args[1:])
 	case "testrunner":
 		return handleTestRunner(args[1:])
 	case "unpack":
