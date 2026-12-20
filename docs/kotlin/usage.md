@@ -14,7 +14,7 @@ plugin_repo(
     name = "kotlin",
     owner = "wcodesoft",
     plugin = "please-rules",
-    revision = "kotlin-v0.1.0",     # or revision = "kotlin"
+    revision = "kotlin-v0.5.0",     # or revision = "kotlin"
 )
 ```
 
