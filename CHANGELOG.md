@@ -9,6 +9,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-20
+
 ### Changed
 
 - `css_bundle` now bundles and minifies CSS via `bun --no-install build` instead
