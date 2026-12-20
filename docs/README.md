@@ -73,21 +73,24 @@ support, multi-module linking, and code coverage on the
 - **[Usage Guide](https://github.com/wcodesoft/please-rules/blob/swift/docs/swift/usage.md)**:
   Multi-module project layouts, `swift-testing` suites, and coverage workflows.
 
-### TypeScript & Deno (`///ts`)
+### TypeScript (`///ts`)
 
-Hermetic TypeScript and Deno build rules with zero `node_modules` and offline
-ephemeral import maps on the
+Hermetic TypeScript build rules backed by Bun 1.5, native `tsc` 7.1, and Vitest
+with isolated per-sandbox `node_modules` and offline bundling on the
 [`ts`](https://github.com/wcodesoft/please-rules/tree/ts) branch:
 
 - **[TypeScript Documentation Overview](https://github.com/wcodesoft/please-rules/blob/ts/docs/ts/README.md)**:
   Entry point and quick overview.
 - **[Rule Reference](https://github.com/wcodesoft/please-rules/blob/ts/docs/ts/rules.md)**:
-  API reference for `ts_library`, `ts_binary`, `ts_bundle`, `ts_test`, and
-  `ts_module`.
+  API reference for `ts_library`, `ts_binary`, `ts_bundle`, `ts_test`,
+  `ts_browser_test`, `ts_npm_module`, `ts_module`, `css_library`, and
+  `css_bundle`.
 - **[Architecture & Design](https://github.com/wcodesoft/please-rules/blob/ts/docs/ts/architecture.md)**:
-  Sandboxing, ephemeral import maps, and `please_ts` orchestrator.
+  Hermetic Bun/`tsc` toolchain, sandboxed `node_modules` store, and `please_ts`
+  orchestrator.
 - **[Usage Guide](https://github.com/wcodesoft/please-rules/blob/ts/docs/ts/usage.md)**:
-  Testing patterns, third-party npm tarballs, and web bundling.
+  Vitest testing, LCOV coverage, third-party npm packages, CSS, and web
+  bundling.
 
 ---
 
